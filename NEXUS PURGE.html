@@ -1,0 +1,2972 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+    <title>Nexus Purge: Edición Definitiva</title>
+    <style>
+        /* ==========================================================================
+           VARIABLES Y RESET
+           ========================================================================== */
+        :root {
+            --grid-size: 64px;
+            --bg-color: #0d0e12;
+            --ground-color: #2b6b47;
+            --ground-top: #3d8a5c;
+            --player-color: #dd4e54;
+            --enemy-color: #4a3632;
+            --boss-color: #8a2be2;
+            --coin-color: #ffd700;
+        }
+
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background-color: var(--bg-color); overflow: hidden;
+            font-family: 'Courier New', Courier, monospace; color: white; user-select: none;
+        }
+
+        /* ==========================================================================
+           INTERFAZ Y MENÚS
+           ========================================================================== */
+        #game-container { position: relative; width: 100%; height: 100%; perspective: 1000px; z-index: 1; transition: filter 0.05s; }
+        #camera { position: absolute; top: 0; left: 0; width: 100%; height: 100%; transform-style: preserve-3d; }
+
+        /* Capa del Mundo Quasar (Post-Atomic) */
+        #radioactive-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 20, 40, 0.5); box-shadow: inset 0 0 150px rgba(0, 255, 255, 0.3);
+            pointer-events: none; z-index: 9500; display: none;
+            animation: quasarPulse 3s infinite alternate;
+        }
+        @keyframes quasarPulse {
+            0% { background: rgba(0, 20, 40, 0.4); box-shadow: inset 0 0 50px rgba(0,255,255,0.1); }
+            100% { background: rgba(0, 30, 50, 0.6); box-shadow: inset 0 0 150px rgba(0,255,255,0.3); }
+        }
+
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 10000; padding: 20px; box-sizing: border-box;
+            text-shadow: 2px 2px 0px #000; display: flex; justify-content: space-between;
+        }
+
+        .hud-left { display: flex; flex-direction: column; }
+        .hud-right { display: flex; flex-direction: column; align-items: flex-end; }
+        .hud-text { font-size: 24px; font-weight: bold; letter-spacing: 2px; transition: transform 0.2s; }
+
+        .fullscreen-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; z-index: 30000;
+        }
+
+        .terminal-box {
+            border: 4px solid #00ffff; border-radius: 10px; padding: 30px;
+            background: #050505; text-align: center; box-shadow: 0 0 20px rgba(0, 255, 255, 0.2);
+            max-width: 600px; width: 90%; position: relative;
+        }
+
+        .btn {
+            background: transparent; color: #00ffff; border: 2px solid #00ffff;
+            padding: 10px 20px; font-size: 20px; font-family: inherit; cursor: pointer;
+            margin-top: 15px; transition: all 0.2s; text-transform: uppercase; width: 100%;
+        }
+        .btn:hover { background: #00ffff; color: #000; }
+        .btn:disabled { border-color: #555; color: #555; cursor: not-allowed; }
+        .btn:disabled:hover { background: transparent; color: #555; }
+
+        .slider-container { margin: 20px 0; text-align: left; }
+        .slider-container label { display: block; margin-bottom: 10px; color: #aaa; }
+        input[type=range] { width: 100%; cursor: pointer; accent-color: #00ffff; }
+
+        #intro-cinematic {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #050505; z-index: 50000; display: none; flex-direction: column;
+            align-items: flex-start; justify-content: center; padding: 50px;
+            box-sizing: border-box; font-family: 'Courier New', Courier, monospace;
+        }
+
+        .typewriter-text { color: #00ff00; font-size: 22px; margin: 10px 0; opacity: 0; text-shadow: 0 0 5px #00ff00; }
+        .glitch-text {
+            color: #ff0055; font-weight: bold; font-size: 28px; text-shadow: 2px 2px #00ffff, -2px -2px #ff0055;
+            animation: glitch 0.2s infinite;
+        }
+        @keyframes glitch {
+            0% { transform: translate(0) } 20% { transform: translate(-2px, 2px) }
+            40% { transform: translate(-2px, -2px) } 60% { transform: translate(2px, 2px) }
+            80% { transform: translate(2px, -2px) } 100% { transform: translate(0) }
+        }
+
+        #skip-btn {
+            position: absolute; bottom: 30px; right: 30px; background: none;
+            border: 2px solid #aaa; color: #aaa; padding: 10px 20px; font-family: inherit;
+            font-size: 16px; cursor: pointer;
+        }
+        #skip-btn:hover { color: #fff; border-color: #fff; }
+
+        /* ==========================================================================
+           ELEMENTOS DEL JUEGO (ARTE CSS)
+           ========================================================================== */
+        .entity { position: absolute; width: var(--grid-size); height: var(--grid-size); will-change: transform; }
+        #player { z-index: 1000; width: 48px !important; height: 60px !important; transition: opacity 0.2s; }
+        .invulnerable { opacity: 0.5; animation: blink 0.2s infinite; }
+        @keyframes blink { 0% { opacity: 0.2; } 50% { opacity: 0.8; } 100% { opacity: 0.2; } }
+
+        .player-body {
+            position: absolute; bottom: 15px; left: 0; width: 100%; height: 75%;
+            background-color: var(--player-color); border-radius: 20% 20% 10% 10%;
+            box-shadow: inset -5px -5px 0px rgba(0,0,0,0.2), 0 5px 10px rgba(0,0,0,0.5);
+            transition: transform 0.1s, background-color 0.2s;
+        }
+        .player-eye { position: absolute; top: 25%; right: 20%; width: 40%; height: 45%; background: white; border-radius: 50%; box-shadow: inset -2px -2px 0px rgba(0,0,0,0.2); }
+        .player-iris { position: absolute; top: 30%; right: 15%; width: 35%; height: 35%; background: #222; border-radius: 50%; }
+        .leg { position: absolute; bottom: 0; width: 20%; height: 25%; background-color: var(--player-color); border-radius: 0 0 50% 50%; box-shadow: inset -2px -2px 0px rgba(0,0,0,0.2); transform-origin: top center; transition: background-color 0.2s; }
+        .leg.left { left: 20%; } .leg.right { right: 20%; }
+
+        @keyframes walk { 0% { transform: rotate(0deg); } 25% { transform: rotate(30deg); } 50% { transform: rotate(0deg); } 75% { transform: rotate(-30deg); } 100% { transform: rotate(0deg); } }
+        .walking .leg.left { animation: walk 0.4s infinite linear; } .walking .leg.right { animation: walk 0.4s infinite linear reverse; }
+        .facing-left .player-eye { left: 20%; right: auto; } .facing-left .player-iris { left: 15%; right: auto; }
+        .facing-left .player-body { transform: skewX(-5deg); } .facing-right .player-body { transform: skewX(5deg); }
+
+        .enemy { width: 48px !important; height: 60px !important; }
+        .enemy .player-body { background-color: var(--enemy-color); } .enemy .leg { background-color: var(--enemy-color); } .enemy .player-eye { background: #ff4444; } 
+
+        .boss { width: 96px !important; height: 120px !important; z-index: 900; }
+        .boss .player-body { background-color: var(--boss-color); border-radius: 30% 30% 10% 10%; } .boss .leg { background-color: var(--boss-color); } .boss .player-eye { background: #ff0000; box-shadow: 0 0 10px red; } 
+
+        .boss-mega .player-body { background-color: #ff0055; border-radius: 10% 10% 20% 20%; } .boss-mega .leg { background-color: #ff0055; } .boss-mega .player-eye { background: #00ffff; box-shadow: 0 0 15px #00ffff; }
+
+        .boss-overlord { width: 110px !important; height: 130px !important; }
+        .boss-overlord .player-body { background-color: #0b5945; border-radius: 40% 40% 20% 20%; }
+        .boss-overlord .leg { background-color: #0b5945; border-radius: 50%; height: 30%; width: 15%; animation: tentacleWiggle 0.4s infinite alternate; }
+        .boss-overlord .leg.left { left: 15%; } .boss-overlord .leg.right { right: 15%; animation-delay: 0.2s; }
+        .boss-overlord::before { content: ''; position: absolute; bottom: 0; left: 42%; width: 15%; height: 30%; background-color: #0b5945; border-radius: 50%; animation: tentacleWiggle 0.5s infinite alternate-reverse; }
+        .boss-overlord .player-eye { background: #00ff00; box-shadow: 0 0 20px #00ff00; }
+
+        @keyframes tentacleWiggle { 0% { transform: translateY(0) rotate(-20deg); } 100% { transform: translateY(10px) rotate(20deg); } }
+
+        .boss-enraged .player-body { background-color: #ff0000 !important; box-shadow: 0 0 30px #ff0000 !important; animation: shake 0.2s infinite; }
+        .boss-enraged .leg, .boss-enraged::before { background-color: #ff0000 !important; }
+        .boss-enraged .player-eye { background: #ffff00; box-shadow: 0 0 20px #ffff00; }
+
+        @keyframes shake { 0% { transform: translateX(0); } 25% { transform: translateX(-4px) rotate(-2deg); } 50% { transform: translateX(4px) rotate(2deg); } 75% { transform: translateX(-4px) rotate(-2deg); } 100% { transform: translateX(0); } }
+
+        /* --- GOD TIER BOSS: PRISMA.EXE --- */
+        .boss-prisma {
+            width: 80px !important; height: 80px !important; background-color: #010204; border: 4px solid #fff;
+            box-shadow: 0 0 50px #0ff, inset 0 0 20px #0ff; display: flex; align-items: center; justify-content: center;
+            border-radius: 0 !important; z-index: 950;
+        }
+        .boss-prisma .core { width: 40px; height: 40px; background-color: #00ffff; box-shadow: 0 0 20px #00ffff; transform: rotate(45deg); }
+        .boss-prisma .core-inner { width: 15px; height: 15px; background-color: #ffffff; margin: auto; margin-top: 12.5px; transform: rotate(-45deg); }
+        .prisma-orb { position: absolute; width: 24px; height: 24px; background: #00ffff; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 15px #00ffff; z-index: 950; }
+        .prisma-shockwave { position: absolute; width: 40px; height: 80px; background: rgba(0, 255, 255, 0.8); border-left: 4px solid #fff; box-shadow: 0 0 20px #00ffff; z-index: 950; border-radius: 50% 0 0 50%; transform-origin: center bottom; }
+        .prisma-laser { position: absolute; width: 2000px; height: 30px; background: rgba(0, 255, 255, 0.8); border-top: 5px solid #fff; border-bottom: 5px solid #fff; box-shadow: 0 0 30px #00ffff; z-index: 950; transform-origin: left center; }
+
+        .tile { position: absolute; width: var(--grid-size); height: var(--grid-size); box-sizing: border-box; }
+        .tile-ground { background-color: var(--ground-color); border-top: 8px solid var(--ground-top); border-radius: 5px 5px 0 0; box-shadow: inset -5px -5px 15px rgba(0,0,0,0.3); }
+        .tile-spike { background: transparent; }
+        .tile-spike::after { content: ''; position: absolute; bottom: 0; left: 10%; width: 0; height: 0; border-left: 25px solid transparent; border-right: 25px solid transparent; border-bottom: 40px solid #a8b0b5; filter: drop-shadow(0px 5px 2px rgba(0,0,0,0.5)); }
+        .tile-bounce { background-color: #2c3e50; border-top: 15px solid #e67e22; border-radius: 10px 10px 0 0; box-shadow: inset 0 5px 10px rgba(255,255,255,0.3); }
+        .tile-bounce::before { content: '↑'; position: absolute; width: 100%; text-align: center; color: #fff; font-weight: bold; top: 20px; font-size: 24px; }
+        .tile-door { background-color: #555; border: 4px solid #222; box-shadow: inset 0 0 15px #000; }
+        .tile-door::after { content: ''; position: absolute; top: 40%; left: 40%; width: 20%; height: 30%; background: #111; border-radius: 50% 50% 0 0; }
+        .tile-key { width: 40px !important; height: 20px !important; margin: 22px 12px; background: #f1c40f; border-radius: 5px; animation: float 2s infinite ease-in-out; box-shadow: 0 0 10px #f1c40f; }
+        .tile-key::before { content: ''; position: absolute; left: -10px; top: -5px; width: 20px; height: 20px; border: 5px solid #f1c40f; border-radius: 50%; }
+        .tile-key::after { content: ''; position: absolute; right: 5px; top: 5px; width: 5px; height: 15px; background: #f1c40f; box-shadow: -10px 0 0 #f1c40f; }
+        .tile-fragile { background-color: #8b4513; border-top: 8px solid #a0522d; border-radius: 5px 5px 0 0; background-image: repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(0,0,0,0.2) 10px, rgba(0,0,0,0.2) 20px); }
+        .shaking { animation: shakeTile 0.1s infinite; }
+        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+        @keyframes shakeTile { 0% { transform: translateX(0); } 25% { transform: translateX(-2px); } 50% { transform: translateX(2px); } 75% { transform: translateX(-2px); } 100% { transform: translateX(0); } }
+        .tile-coin { width: 30px !important; height: 30px !important; margin: 17px; background: var(--coin-color); border-radius: 50%; border: 4px solid #fff; box-shadow: 0 0 15px var(--coin-color); animation: pulse 1s infinite alternate; }
+        @keyframes pulse { from { transform: scale(0.9) translateY(0px); } to { transform: scale(1.1) translateY(-10px); } }
+        .tile-exit { background: rgba(0, 255, 255, 0.2); border: 2px dashed #00ffff; border-radius: 10px; animation: exitPulse 2s infinite; }
+        @keyframes exitPulse { 0% { box-shadow: 0 0 0 rgba(0,255,255,0); } 50% { box-shadow: 0 0 20px rgba(0,255,255,0.8); } 100% { box-shadow: 0 0 0 rgba(0,255,255,0); } }
+        .floating-text { position: absolute; font-weight: bold; font-size: 20px; pointer-events: none; z-index: 5000; text-shadow: 2px 2px 0 #000; }
+        #bg-parallax { position: absolute; top: -50%; left: -50%; width: 200%; height: 200%; background-image: linear-gradient(rgba(43, 107, 71, 0.2) 2px, transparent 2px), linear-gradient(90deg, rgba(43, 107, 71, 0.2) 2px, transparent 2px); background-size: 64px 64px; z-index: 0; transform-style: preserve-3d; }
+        .particle { position: absolute; width: 8px; height: 8px; background: white; border-radius: 50%; pointer-events: none; transition: all 0.5s ease-out; }
+
+        /* --- Controles Táctiles --- */
+        .touch-btn { width: 60px; height: 60px; background: rgba(255, 255, 255, 0.15); border: 2px solid rgba(255, 255, 255, 0.4); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; color: white; user-select: none; touch-action: manipulation; backdrop-filter: blur(2px); }
+        .touch-btn:active { background: rgba(255, 255, 255, 0.4); }
+
+        /* CINEMÁTICA: BOMBA LÓGICA NORMAL */
+        #nuke-cinematic { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 40000; overflow: hidden; pointer-events: none; }
+        #nuke-bg { position: absolute; width: 100%; height: 100%; background: rgba(0,0,0,0.9); opacity: 0; transition: opacity 0.3s; }
+        #nuke-cutin { position: absolute; top: 30%; left: -100%; width: 100%; display: flex; align-items: center; justify-content: center; gap: 20px; transition: left 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        #nuke-shockwave { position: absolute; top: 50%; left: 50%; width: 20px; height: 20px; background: transparent; border: 40px solid #ff0055; border-radius: 50%; transform: translate(-50%, -50%) scale(0); opacity: 0; pointer-events: none; }
+
+        /* NUEVO: CINEMÁTICA ÉPICA ATOMIC QUASAR */
+        #atomic-cinematic { display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 45000; overflow: hidden; pointer-events: none; }
+        #atomic-bg { position: absolute; width: 100%; height: 100%; background: radial-gradient(circle, rgba(0,25,0,0.8) 0%, rgba(0,0,0,0.98) 100%); opacity: 0; transition: opacity 0.5s; }
+        .atomic-scanline { position: absolute; width: 100%; height: 5px; background: #0f0; box-shadow: 0 0 20px #0f0; animation: atomicScan 1.5s linear infinite; opacity: 0; }
+        @keyframes atomicScan { 0% { top: -10%; } 100% { top: 110%; } }
+        #atomic-core { position: absolute; top: 50%; left: 50%; width: 0px; height: 0px; background: #fff; border-radius: 50%; transform: translate(-50%, -50%); box-shadow: 0 0 0px #fff, 0 0 0px #0f0; z-index: 2; }
+        .atomic-text-container { position: absolute; top: 25%; width: 100%; text-align: center; z-index: 3; }
+        #atomic-text { font-family: 'Courier New', monospace; font-size: 36px; color: #fff; text-shadow: 0 0 10px #0f0, 0 0 25px #0f0, -3px -3px 0px #ff0055; font-weight: bold; letter-spacing: 4px; animation: atomicGlitch 0.1s infinite; }
+        @keyframes atomicGlitch { 0% { transform: translate(0) } 50% { transform: translate(-3px, 2px) } 100% { transform: translate(2px, -2px) } }
+        #atomic-flash { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: #fff; opacity: 0; z-index: 4; pointer-events: none; }
+
+    </style>
+</head>
+<body>
+
+    <div id="game-container">
+        <!-- Canvas para el fondo RPG del Mercader -->
+        <canvas id="rpg-canvas" style="display:none; position:absolute; top:0; left:0; width:100%; height:100%; z-index:0; pointer-events:none;"></canvas>
+
+        <div id="bg-parallax"></div>
+        <div id="radioactive-overlay"></div>
+        <div id="camera">
+            <div id="level-geometry"></div>
+            <div id="entities"></div>
+            <div id="player" class="entity facing-right">
+                <div class="player-body">
+                    <div class="player-eye">
+                        <div class="player-iris"></div>
+                    </div>
+                </div>
+                <div class="leg left"></div>
+                <div class="leg right"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- UI LAYER -->
+    <div id="ui-layer">
+        <div class="hud-left">
+            <div class="hud-text" style="color: var(--coin-color);">DATOS: <span id="score-display">0</span></div>
+            <div class="hud-text" style="color: var(--player-color); margin-top: 5px;">VIDAS: <span id="lives-display">3</span></div>
+            <div class="hud-text" style="color: #aaa; margin-top: 5px;">LLAVE: <span id="key-display">NO</span></div>
+        </div>
+        <div class="hud-right">
+            <div class="hud-text" style="color: #aaa;">RÉCORD: <span id="highscore-display">0</span></div>
+            <div class="hud-text" style="margin-top: 5px;">NIVEL: <span id="level-display">1</span></div>
+            <div class="hud-text" style="margin-top: 15px; font-size: 16px; color: #f1c40f;">INVENTARIO [I]</div>
+            <div class="hud-text" style="margin-top: 5px; font-size: 16px; color: #00ff00;">ÁRBOL HAB. [L]</div>
+        </div>
+    </div>
+
+    <!-- Controles Táctiles (Ocultos por defecto) -->
+    <div id="touch-controls" style="display: none; position: absolute; bottom: 30px; left: 0; width: 100%; justify-content: space-between; padding: 0 30px; box-sizing: border-box; z-index: 15000; pointer-events: none;">
+        <div style="display: flex; gap: 20px; pointer-events: auto;">
+            <div class="touch-btn" id="t-left">◀</div>
+            <div class="touch-btn" id="t-right">▶</div>
+        </div>
+        <div style="display: flex; gap: 20px; pointer-events: auto;">
+            <div class="touch-btn" id="t-dash" style="background: rgba(255,255,0,0.3); color: #ff0; border-color: #ff0; font-size:16px;">DASH</div>
+            <div class="touch-btn" id="t-atomic" style="background: rgba(50,255,50,0.3); color: #0f0; border-color: #0f0;">Q</div>
+            <div class="touch-btn" id="t-nuke" style="background: rgba(255,0,85,0.3); color: #ff0055; border-color: #ff0055;">P</div>
+            <div class="touch-btn" id="t-jump">▲</div>
+        </div>
+    </div>
+    
+    <div id="touch-top-controls" style="display: none; position: absolute; top: 20px; left: 50%; transform: translateX(-50%); gap: 20px; z-index: 15000; pointer-events: none;">
+        <div id="touch-interact" class="touch-btn" style="width: 50px; height: 50px; font-size: 20px; pointer-events: auto; background: rgba(0,255,255,0.3);">🖐️</div>
+        <div id="touch-inv" class="touch-btn" style="width: 50px; height: 50px; font-size: 20px; pointer-events: auto; background: rgba(255,255,0,0.3);">🎒</div>
+        <div id="touch-pause" class="touch-btn" style="width: 50px; height: 50px; font-size: 20px; pointer-events: auto;">⏸</div>
+    </div>
+
+    <!-- Menú Principal de Pausa LIMPIO -->
+    <div id="pause-menu" class="fullscreen-overlay" style="display: none;">
+        <div class="terminal-box">
+            <h1 style="color: white; margin-top: 0;">SISTEMA EN PAUSA</h1>
+            <button class="btn" id="btn-resume">CONTINUAR [ESC]</button>
+            <button class="btn" id="btn-open-config">CONFIGURACIÓN</button>
+            <button class="btn" id="btn-quit-game" style="border-color: #ffaa00; color: #ffaa00; margin-top: 20px;">SALIR AL MENÚ</button>
+            <button class="btn" id="btn-restart-full" style="border-color: #ff0055; color: #ff0055; margin-top: 10px;">REINICIAR SISTEMA</button>
+        </div>
+    </div>
+
+    <!-- Menú de Tienda (Solo accesible en el Mercader con E, o ver con L) -->
+    <div id="shop-menu" class="fullscreen-overlay" style="display: none;">
+        <div class="terminal-box" style="border-color: var(--coin-color);">
+            <h1 style="color: var(--coin-color); margin-top: 0;">MÓDULO DE MEJORAS</h1>
+            <div style="font-size: 18px; margin-bottom: 25px;">DATOS DISPONIBLES: <span id="shop-score" style="font-weight: bold; color: white;">0</span></div>
+            
+            <button class="btn" id="btn-upg-dj">DOBLE SALTO (50)</button>
+            <button class="btn" id="btn-upg-wj">SALTO DE PARED (100)</button>
+            <button class="btn" id="btn-upg-nuke" style="border-color: #ff0055; color: #ff0055;">BOMBA LÓGICA (10)</button>
+            <button class="btn" id="btn-upg-atomic" style="border-color: #00ff00; color: #00ff00;">ATOMIC (20000)</button>
+            <button class="btn" id="btn-upg-life" style="border-color: var(--ground-top); color: var(--ground-top);">+1 VIDA MÁXIMA (150)</button>
+
+            <button class="btn" id="btn-close-shop" style="margin-top: 30px; border-color: #fff; color: #fff;">VOLVER</button>
+        </div>
+    </div>
+
+    <!-- Menú de Inventario (I) -->
+    <div id="inventory-menu" class="fullscreen-overlay" style="display: none;">
+        <div class="terminal-box" style="border-color: #a8b0b5;">
+            <h1 style="color: #fff; margin-top: 0;">INVENTARIO Y ARMAS</h1>
+            <div style="font-size: 18px; margin-bottom: 25px; color: #0ff;">MÓDULOS DE COMBATE INSTALADOS</div>
+            
+            <div id="inv-skills-list" style="text-align: left; display: inline-block; font-size: 18px; line-height: 1.8; margin-bottom: 20px; background: #111; padding: 15px; border-radius: 8px; border: 1px solid #333;">
+                <!-- Rellenado por JS -->
+            </div>
+
+            <div style="color: #ff0; margin-bottom: 20px; font-weight: bold;">
+                HABILIDAD BÁSICA: "DASH" (Embestida)<br>
+                Usa la tecla SHIFT para impulsarte.
+            </div>
+            <button class="btn" id="btn-close-inventory" style="margin-top: 30px; border-color: #fff; color: #fff;">CERRAR [I]</button>
+        </div>
+    </div>
+
+    <!-- Menú de Configuración -->
+    <div id="config-menu" class="fullscreen-overlay" style="display: none;">
+        <div class="terminal-box">
+            <h1 style="color: #00ffff; margin-top: 0;">CONFIGURACIÓN</h1>
+            <div class="slider-container">
+                <label>VOLUMEN MAESTRO: <span id="vol-value">50%</span></label>
+                <input type="range" id="vol-slider" min="0" max="1" step="0.1" value="0.5">
+            </div>
+            <button class="btn" id="btn-open-controls" style="margin-top: 10px; border-color: #00ff00; color: #00ff00;">VER CONTROLES</button>
+            <button class="btn" id="btn-close-config" style="margin-top: 20px; border-color: #fff; color: #fff;">VOLVER</button>
+        </div>
+    </div>
+    
+    <!-- Menú de Controles -->
+    <div id="controls-menu" class="fullscreen-overlay" style="display: none;">
+        <div class="terminal-box">
+            <h1 style="color: #00ffff; margin-top: 0;">CONTROLES</h1>
+            <div style="text-align: left; color: #ccc; font-size: 18px; line-height: 2;">
+                <b>MOVERSE:</b> Flechas Izquierda/Derecha o A/D<br>
+                <b>SALTAR:</b> Flecha Arriba, W o Espacio<br>
+                <b>DASH (Embestida):</b> Tecla SHIFT<br>
+                <b>PAUSA:</b> ESC<br>
+                <b>INTERACTUAR MERCADER:</b> Tecla E<br>
+                <b>INVENTARIO:</b> Tecla I<br>
+                <b>ÁRBOL DE HABILIDADES:</b> Tecla L<br>
+                <b>BOMBA LÓGICA:</b> Tecla P (Una por partida)<br>
+                <b style="color:#00ff00;">ATOMIC:</b> Tecla Q (Una por partida)<br><br>
+                <i>Si juegas en móvil, toca la pantalla para activar los botones táctiles.</i>
+            </div>
+            <button class="btn" id="btn-close-controls" style="margin-top: 30px; border-color: #fff; color: #fff;">VOLVER</button>
+        </div>
+    </div>
+
+    <!-- NUEVO: Menú Principal de Inicio -->
+    <div id="main-menu" class="fullscreen-overlay" style="display: flex; z-index: 40000; background: #030406;">
+        <div class="terminal-box" style="border-color: #fff; box-shadow: 0 0 20px rgba(255,255,255,0.1); max-width: 650px;">
+            <img src="https://images4.imagebam.com/03/b3/73/ME1CZRKO_o.png" alt="Ónice" style="max-width: 180px; margin-bottom: 10px; filter: drop-shadow(0px 0px 10px rgba(255,255,255,0.3));">
+            <h1 style="color: white; margin-top: 0; font-size: 38px; letter-spacing: 6px; text-shadow: 0 0 10px #fff;">NEXUS PURGE</h1>
+            <h2 style="color: var(--player-color); margin-top: -15px; font-size: 16px; letter-spacing: 2px;">EDICIÓN DEFINITIVA</h2>
+            
+            <button class="btn" id="btn-mm-start" style="border-color: #00ff00; color: #00ff00; margin-top: 30px; font-size: 24px;">EMPEZAR JUEGO</button>
+            <button class="btn" id="btn-mm-config">CONFIGURACIÓN</button>
+            <button class="btn" id="btn-mm-donate" style="border-color: #ffaa00; color: #ffaa00;">APOYAR AL CREADOR</button>
+        </div>
+    </div>
+
+    <!-- NUEVO: Menú de Donación -->
+    <div id="donation-menu" class="fullscreen-overlay" style="display: none; z-index: 40000;">
+        <div class="terminal-box" style="border-color: #ffaa00;">
+            <h1 style="color: #ffaa00; margin-top: 0;">APOYAR EL PROYECTO</h1>
+            <div style="color: #ccc; font-size: 18px; line-height: 1.6; margin: 20px 0; text-align: justify;">
+                ¡Hola! Muchas gracias por jugar <b>Nexus Purge</b>. Este juego ha sido desarrollado con mucha pasión por el equipo de <b>Ónice</b>.<br><br>
+                Si disfrutas de la experiencia y deseas apoyarnos para seguir creando más juegos y contenido, puedes hacerlo a través de nuestro Ko-fi. ¡Cualquier aporte significa el mundo para nosotros!
+            </div>
+            
+            <a href="https://ko-fi.com/onice/tip" target="_blank" style="text-decoration: none;">
+                <button class="btn" style="border-color: #00ffff; color: #00ffff; margin-top: 10px; font-size: 18px;">☕ INVITAR UN CAFÉ (DONAR)</button>
+            </a>
+            <a href="https://ko-fi.com/onice" target="_blank" style="text-decoration: none;">
+                <button class="btn" style="border-color: #fff; color: #fff; margin-top: 10px; font-size: 18px;">👤 VISITAR PERFIL DE KO-FI</button>
+            </a>
+            
+            <button class="btn" id="btn-close-donate" style="margin-top: 30px; border-color: #ffaa00; color: #ffaa00;">VOLVER AL MENÚ</button>
+        </div>
+    </div>
+
+    <!-- Cinemática de Bomba Lógica (P) RESTAURADA -->
+    <div id="nuke-cinematic" style="display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 40000; overflow: hidden; pointer-events: none;">
+        <div id="nuke-bg" style="position: absolute; width: 100%; height: 100%; background: rgba(0,0,0,0.9); opacity: 0; transition: opacity 0.3s;"></div>
+        <div id="nuke-cutin" style="position: absolute; top: 30%; left: -100%; width: 100%; display: flex; align-items: center; justify-content: center; gap: 20px; transition: left 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);">
+            <div id="nuke-portrait" style="width: 150px; height: 180px; background: var(--player-color); border-radius: 20% 20% 10% 10%; position: relative; box-shadow: inset -10px -10px 0 rgba(0,0,0,0.3), 0 0 50px var(--player-color); border: 4px solid white;">
+                <div style="position: absolute; top: 20%; right: 10%; width: 70px; height: 80px; background: white; border-radius: 50%; box-shadow: inset -4px -4px 0 rgba(0,0,0,0.2);">
+                    <div id="nuke-eye" style="position: absolute; top: 35%; right: 15%; width: 35px; height: 35px; background: #ff0055; border-radius: 50%; box-shadow: 0 0 20px #ff0055;"></div>
+                </div>
+                <div id="nuke-hand" style="position: absolute; top: 60%; right: -50px; width: 60px; height: 60px; background: var(--player-color); border-radius: 50%; border: 3px solid white; box-shadow: inset -5px -5px 0 rgba(0,0,0,0.3);">
+                    <div id="nuke-spark" style="display: none; position: absolute; top: -30px; right: -30px; width: 60px; height: 60px; background: white; border-radius: 50%; box-shadow: 0 0 50px white, 0 0 100px #ff0055; filter: blur(2px);"></div>
+                </div>
+            </div>
+            <div id="nuke-text-box" style="background: black; border: 4px solid white; padding: 15px 30px; transform: skewX(-15deg); box-shadow: 10px 10px 0 rgba(255,0,85,0.5);">
+                <h1 id="nuke-text" style="color: white; margin: 0; font-style: italic; letter-spacing: 2px; transform: skewX(15deg);"></h1>
+            </div>
+        </div>
+        <div id="nuke-shockwave" style="position: absolute; top: 50%; left: 50%; width: 20px; height: 20px; background: transparent; border: 40px solid #ff0055; border-radius: 50%; transform: translate(-50%, -50%) scale(0); opacity: 0; pointer-events: none;"></div>
+    </div>
+
+    <!-- Menú Base / GameOver (Transiciones) -->
+    <div id="overlay" class="fullscreen-overlay" style="display: none;">
+        <div class="terminal-box" style="max-width: 600px;">
+            <h1 id="menu-title" style="color: white; margin-top: 0;">NEXUS PURGE</h1>
+            <h2 id="menu-subtitle" style="color: var(--player-color);">SISTEMA DEPURADOR V.7</h2>
+            <div id="menu-story" style="color: #aaa; font-size: 16px; line-height: 1.5; margin: 20px 0; text-align: justify; min-height: 100px; border-left: 3px solid var(--player-color); padding-left: 15px;"></div>
+            
+            <p id="overlay-msg" style="color: #00ffff; font-weight: bold; margin-top: 20px;">Presiona ESPACIO o haz clic.</p>
+            
+            <button class="btn" id="start-btn">INICIAR CONEXIÓN</button>
+        </div>
+    </div>
+
+    <!-- Cinemática de Introducción -->
+    <div id="intro-cinematic">
+        <div id="intro-console" style="width: 100%; max-width: 800px; margin: auto;"></div>
+        <button id="skip-btn">OMITIR [ESPACIO]</button>
+    </div>
+
+    <script>
+        /* ==========================================================================
+           MAPAS (Leyenda: G=Suelo, ^=Pinchos, T=Trampolín, C=Dato, E=Enemigo, B=Jefe1, M=Jefe2, O=Jefe3, Z=PRISMA.EXE, X=Salida, K=Llave, D=Puerta, F=Frágil, S=Mercader)
+           ========================================================================== */
+        const levels = [
+            // NIVEL 1
+            [
+                "...........................",
+                "...........................",
+                "...........................",
+                ".......................X...",
+                "....P.......C...C....GGGGGG",
+                "GGGGGGGGGGGGGGGGGGGGG......",
+                "..........................."
+            ],
+            // NIVEL 2
+            [
+                "...................................",
+                ".......................K...........",
+                ".................C...GGGGG.........",
+                ".................GG................",
+                "......P...C....GGG.............D.X.",
+                "GGGGGGGGGGGG...^^^^^...GGGGGGGGGGGG",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 3
+            [
+                "..........................................",
+                "..........................................",
+                "......................C...................",
+                "....................GGGGG.................",
+                "...........C......................X.......",
+                "...P.....GGGGG..............C...GGGGGG....",
+                "GGGGGG...........E........FFFFF...........",
+                ".......GGGGGGGGGGGGGGGGGGG^^^^^...........",
+                ".........................................."
+            ],
+            // NIVEL 4
+            [
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                ".................................E.C...C.X",
+                "...............................GGGGGGGGGGG",
+                "........................C.................",
+                "........................GGGGG.............",
+                ".................C........................",
+                ".................GGGGG....................",
+                "..........C...............................",
+                "..........GGGGG...........................",
+                "....P..................T..................",
+                "GGGGGGGG..^^^^^^^^^^^.GGG.^^^^^^^^^^^^^^^^",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 5
+            [
+                "..........................................",
+                "..........K...............................",
+                "........GGGGG.............................",
+                "...................................C.D.X..",
+                "..................C..............GGGGGGGGG",
+                "................GGGGG.........G..G........",
+                ".................................G........",
+                "........C........................G........",
+                "......GGGGG......................G........",
+                "...G.............................G........",
+                "......................T..........G........",
+                "....P...............GGGGG........G........",
+                "GGGGGGGG..^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 6
+            [
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "...................E......................",
+                ".................FFFFF....................",
+                "..............C.........C.................",
+                "............FFFF.......FFFF...............",
+                ".........C...................C............",
+                ".......FFFF.................FFFF..........",
+                "....P...................................X.",
+                "GGGGGG.......^^^^^^^^^^^^^^^^^.......GGGGG",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 7 (ZONA SEGURA: MERCADER)
+            [
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "...................C......................",
+                "..................C.C.....................",
+                ".................C.S.C....................",
+                "................GGGGGGG...................",
+                "....P.........GG.......GG...............X.",
+                "GGGGGGGGGGGGGGG.........GGGGGGGGGGGGGGGGGG",
+                "GGGGGGGGGGGGGGG.........GGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 8: ARENA DEL JEFE 1
+            [
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG.......GGGGG..............GGGGG.......GG",
+                "GG.........C..................C.........GG",
+                "GG.................GGGGG................GG",
+                "GG.T..P...........................B...T.GG",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 9
+            [
+                "..........................................",
+                "..........................................",
+                "......................E...................",
+                "....................FFFFF.................",
+                "....................FFFFF.................",
+                "....P..........E....FFFFF....E.......X....",
+                "GGGGGG.......GGGGG..FFFFF..GGGGG...GGGGGGG",
+                "GGGGGG.......GGGGG..FFFFF..GGGGG...GGGGGGG",
+                "GGGGGG^^^^^^^GGGGG^^^^^^^^^GGGGG^^^GGGGGGG"
+            ],
+            // NIVEL 10
+            [
+                "..........................................",
+                ".......................K..................",
+                ".....................GGGGGGG..............",
+                ".....................G...D.X..............",
+                "...............E.....GGGGGGG..............",
+                ".............GGGGG........................",
+                "..........................................",
+                ".......E..................................",
+                ".....GGGGG...................T............",
+                "...........................GGGGG..........",
+                "...P...............T......................",
+                "GGGGGG...........GGGGG....................",
+                "GGGGGG^^^^^^^^^^^GGGGG^^^^^^^^^^^^^^^^^^^^"
+            ],
+            // NIVEL 11
+            [
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "...................................C.C.C.X",
+                ".................................GGGGGGGGG",
+                ".................................G........",
+                ".................................G........",
+                "........T...........T............G........",
+                "......GGGGG.......GGGGG..........G........",
+                "P...........E...........E........G........",
+                "GGGG^^^^^^^GGGGG^^^^^^^GGGGG^^^^^G........",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 12
+            [
+                "....P.....................................",
+                "GGGGGG....................................",
+                "..........................................",
+                "...........................E..............",
+                ".........................FFFFF............",
+                "..........................................",
+                "..................E.......................",
+                "................FFFFF.....................",
+                "..........................................",
+                "..........E.......................X.......",
+                "........FFFFF...................GGGGGG....",
+                "..........................................",
+                "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+            ],
+            // NIVEL 13
+            [
+                "..........................................",
+                ".....K.................K..................",
+                "....GGG...............GGG.................",
+                "....G.G.....C.........G.G.......K.........",
+                "....G.G...GGGGG.......G.G......GGG...D.X..",
+                "...DG.G...G...G.......GDG......G.G...GGGGG",
+                "GGGGGGG...G.E.G.......GGGGGG...GDG...G...G",
+                "..........GGGGG................GGGGGGG...G",
+                ".....................P...................G",
+                "...................GGGGG.................G",
+                "...................G...G.................G",
+                "...................GGGGG.................G",
+                "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+            ],
+            // NIVEL 14 (ZONA SEGURA: ISLAS FLOTANTES)
+            [
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "...........................C..C..C........",
+                "...........................GGGGGGG........",
+                "...................GG.....................",
+                "...................G......................",
+                "..........GG.......G.......S..............",
+                "..........G........G.....GGGGG..........X.",
+                "....P.....G........G.....G...G........GGGG",
+                "GGGGGGG...G........G.....G...G........GGGG",
+                "GGGGGGG...G........G.....G...G........GGGG"
+            ],
+            // NIVEL 15: ARENA DEL MEGA JEFE (Boss 2)
+            [
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG.......GGGGG..............GGGGG.......GG",
+                "GG.........C..................C.........GG",
+                "GG.................GGGGG................GG",
+                "GG.T..P...........................M...T.GG",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 16
+            [
+                "..........................................",
+                "......................X...................",
+                "....................GGGGG.................",
+                "....................G...G.................",
+                "..........C.........G.D.G.................",
+                "........GGGGG.......GGGGG.................",
+                ".................................K........",
+                "....C..........................GGGGG......",
+                "..GGGGG...................................",
+                "....................T.....................",
+                "..........T.......GGGGG...................",
+                "....P...GGGGG.............................",
+                "GGGGGG^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 17
+            [
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "....P.......E.......C.......E.......X.....",
+                "GGGGGG....FFFFF...FFFFF...FFFFF...GGGGGG..",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "........E.......E.......E.......E.........",
+                "......FFFFF...FFFFF...FFFFF...FFFFF.......",
+                "..........................................",
+                "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+                "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+            ],
+            // NIVEL 18
+            [
+                "..........................................",
+                "..........................................",
+                "..........K...............................",
+                "........GGGGG.......C.................K...",
+                "........G...G.....GGGGG.............GGGGG.",
+                "........G.E.G.....G...G.............G...G.",
+                "....C...GGGGG.....G.E.G.......C.....G.E.G.",
+                "..GGGGG...........GGGGG.....GGGGG...GGGGG.",
+                "..........................................",
+                "......................................D.D.X",
+                "....................................GGGGGG",
+                "....P.....................................",
+                "GGGGGGGG^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 19 (ZONA SEGURA: LA GRAN TORRE)
+            [
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "......................C..C..C.............",
+                "......................GGGGGGG.............",
+                "......................G..S..G.............",
+                ".............T........G..G..G.............",
+                "...........GGGGG......GG....G.............",
+                "......................G.....G...........X.",
+                ".......T..............G..G..G.........GGGG",
+                "....P.GGG.............G.....G.........GGGG",
+                "GGGGGGG...............G.G...G.........GGGG",
+                "GGGGGGG...............G.....G.........GGGG",
+                ".........................D................"
+            ],
+            // NIVEL 20 (Boss 3 - TENTÁCULOS)
+            [
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG......................................GG",
+                "GG.........T..................T.........GG",
+                "GG.......GGGGG..............GGGGG.......GG",
+                "GG......................................GG",
+                "GG.................GGGGG................GG",
+                "GG.T..P...........................O...T.GG",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 21 (ESCALADA CRÍTICA)
+            [
+                "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+                "G........................................X",
+                "G......................................GGG",
+                "G.....................E..................G",
+                "G....................FFF.................G",
+                "G..........E.............................G",
+                "G.........FFF............................G",
+                "G...............................E........G",
+                "G..............................FFF.......G",
+                "G..................E.....................G",
+                "G...P.............FFF....................G",
+                "GGGGGG...................................G",
+                "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+            ],
+            // NIVEL 22 (FOSO TRAMPOLINES EXTREMO)
+            [
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+                "G^^^^^^...^^^^^^^^^...^^^^^^^^^...^^^^^^^G",
+                "G.......K................................G",
+                "G........................................G",
+                "G......................................D.X",
+                "G.......T..........T..........T........GGG",
+                "G.....GGGGG......GGGGG......GGGGG........G",
+                "G........................................G",
+                "G........................................G",
+                "G........................................G",
+                "G........................................G",
+                "G...P....................................G",
+                "GGGGGG^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+            ],
+            // NIVEL 23 (CORREDOR DE LA MUERTE)
+            [
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "GGGGGG^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^GGGG",
+                "....P.....E.....E.....E.....E.....E....X..",
+                "GGGGGG..FFF...FFF...FFF...FFF...FFF...GGGG",
+                "^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                ".........................................."
+            ],
+            // NIVEL 24 (ZONA SEGURA: EL PUENTE FINAL)
+            [
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                "..........................................",
+                ".............C...C...C...C...C............",
+                "...........GGGGGGGGGGGGGGGGGGGGG..........",
+                "...........G...................G..........",
+                "...........GG...G....SG........G..........",
+                "....P......G.........G.....G...G.......X..",
+                "GGGGGGG....G....G..............G......GGGG",
+                "GGGGGGG....G...................G......GGGG",
+                "GGGGGGG....G........D.......D.........GGGG"
+            ],
+            // NIVEL 25 (ARENA VIRTUAL: PRISMA.EXE)
+            [
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+                "G........................................G",
+                "G........................................G",
+                "G........................................G",
+                "G........................................G",
+                "G........................................G",
+                "G........................................G",
+                "G........................................G",
+                "G...................Z....................G",
+                "G........................................G",
+                "G........................................G",
+                "G...P....................................G",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG",
+                "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+            ],
+            // NIVEL 26 (EL ESCAPE FINAL)
+            [
+                "..........................................",
+                "......................X...................",
+                "....................GGGGG.................",
+                "..........................................",
+                "............T.............................",
+                "..........GGGGG...........................",
+                "..............................T...........",
+                "............................GGGGG.........",
+                "..........................................",
+                ".......T..................................",
+                ".....GGGGG................................",
+                "....P.....................................",
+                "GGGGGG^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^"
+            ]
+        ];
+
+        /* ==========================================================================
+           MOTOR Y ESTADO PRINCIPAL
+           ========================================================================== */
+        const TILE_SIZE = 64;
+        let currentLevelIndex = 0; 
+        let checkpointIndex = 0; 
+        let score = 0; 
+        let lives = 3;
+        let isGameOver = false;
+        let gameLoopId;
+        let isPlaying = false;
+        let isPaused = false; 
+        let isShopOpen = false; 
+        let isCinematic = false; 
+        let hasSeenIntro = false;
+        let isAtMainMenu = true; // Control del nuevo menú principal
+
+        let atomicLevelsRemaining = 0; 
+        let isRadioactiveMode = false;
+        let gameTime = 0;
+
+        let highScore = localStorage.getItem('nexus_highscore') || 0;
+        document.getElementById('highscore-display').innerText = highScore;
+
+        const cameraEl = document.getElementById('camera');
+        const levelGeomEl = document.getElementById('level-geometry');
+        const entitiesEl = document.getElementById('entities');
+        const playerEl = document.getElementById('player');
+        const scoreDisplay = document.getElementById('score-display');
+        const livesDisplay = document.getElementById('lives-display');
+        const levelDisplay = document.getElementById('level-display');
+        const radioactiveOverlay = document.getElementById('radioactive-overlay');
+        
+        const overlay = document.getElementById('overlay');
+        const mainMenu = document.getElementById('main-menu');
+        const donationMenu = document.getElementById('donation-menu');
+        const pauseMenu = document.getElementById('pause-menu'); 
+        const shopMenu = document.getElementById('shop-menu');
+        const controlsMenu = document.getElementById('controls-menu');
+        const configMenu = document.getElementById('config-menu');
+        const inventoryMenu = document.getElementById('inventory-menu');
+
+        const keys = { left: false, right: false, jump: false, dash: false };
+        let justPressedJump = false; 
+
+        let upgrades = { doubleJump: false, wallJump: false, maxLives: 3, nuke: false, atomic: false };
+        let hasUsedNuke = false; 
+        let hasUsedAtomic = false;
+
+        let solidTiles = [];
+        let dangerTiles = [];
+        let bounceTiles = []; 
+        let collectibles = [];
+        let enemies = [];
+        let npcs = []; 
+        let prismaProjectiles = [];
+        let exitTile = null;
+
+        let keyItems = [];
+        let doors = [];
+        let fragileTiles = [];
+        let hasKey = false;
+
+        const player = {
+            x: 0, y: 0, width: 48, height: 60, 
+            vx: 0, vy: 0, speed: 6, jumpPower: -15, gravity: 0.6,
+            grounded: false, dead: false, isInvulnerable: false,
+            canDoubleJump: true,
+            onWall: false,
+            wallDir: 0,
+            wallJumpDelay: 0,
+            facingDir: 1, 
+            isDashing: false,
+            dashTimer: 0,
+            dashCooldown: 0,
+            dashSpeed: 18
+        };
+
+        // AUDIO
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx = null;
+        let masterGainNode = null;
+        let masterVolume = parseFloat(localStorage.getItem('nexus_volume')) || 0.5;
+
+        document.getElementById('vol-slider').value = masterVolume;
+        document.getElementById('vol-value').innerText = Math.round(masterVolume * 100) + "%";
+
+        document.getElementById('vol-slider').addEventListener('input', (e) => {
+            masterVolume = parseFloat(e.target.value);
+            document.getElementById('vol-value').innerText = Math.round(masterVolume * 100) + "%";
+            localStorage.setItem('nexus_volume', masterVolume);
+            if (masterGainNode) masterGainNode.gain.value = masterVolume;
+        });
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new AudioContext();
+                masterGainNode = audioCtx.createGain();
+                masterGainNode.connect(audioCtx.destination);
+                masterGainNode.gain.value = masterVolume;
+            }
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function playSound(type) {
+            if (!audioCtx || !masterGainNode) return;
+            const osc = audioCtx.createOscillator(); 
+            const localGain = audioCtx.createGain();
+            osc.connect(localGain); 
+            localGain.connect(masterGainNode); 
+            const now = audioCtx.currentTime;
+
+            if (type === 'jump') {
+                osc.type = 'square'; osc.frequency.setValueAtTime(150, now); osc.frequency.exponentialRampToValueAtTime(300, now + 0.1);
+                localGain.gain.setValueAtTime(0.05, now); localGain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now); osc.stop(now + 0.1);
+            } else if (type === 'bounce') { 
+                osc.type = 'sine'; osc.frequency.setValueAtTime(200, now); osc.frequency.exponentialRampToValueAtTime(800, now + 0.3);
+                localGain.gain.setValueAtTime(0.1, now); localGain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now); osc.stop(now + 0.3);
+            } else if (type === 'coin') {
+                osc.type = 'sine'; osc.frequency.setValueAtTime(800, now); osc.frequency.setValueAtTime(1200, now + 0.05);
+                localGain.gain.setValueAtTime(0.1, now); localGain.gain.linearRampToValueAtTime(0, now + 0.3);
+                osc.start(now); osc.stop(now + 0.3);
+            } else if (type === 'die' || type === 'hurt') {
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(150, now); osc.frequency.exponentialRampToValueAtTime(50, now + 0.5);
+                localGain.gain.setValueAtTime(0.1, now); localGain.gain.exponentialRampToValueAtTime(0.01, now + 0.5);
+                osc.start(now); osc.stop(now + 0.5);
+            } else if (type === 'enemy') {
+                osc.type = 'triangle'; osc.frequency.setValueAtTime(100, now); osc.frequency.linearRampToValueAtTime(50, now + 0.2);
+                localGain.gain.setValueAtTime(0.1, now); localGain.gain.linearRampToValueAtTime(0, now + 0.2);
+                osc.start(now); osc.stop(now + 0.2);
+            } else if (type === 'rage') { 
+                osc.type = 'sawtooth'; osc.frequency.setValueAtTime(300, now); osc.frequency.linearRampToValueAtTime(600, now + 0.5);
+                localGain.gain.setValueAtTime(0.1, now); localGain.gain.linearRampToValueAtTime(0, now + 0.5);
+                osc.start(now); osc.stop(now + 0.5);
+            } else if (type === 'snap') { 
+                osc.type = 'triangle'; osc.frequency.setValueAtTime(1500, now); osc.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+                localGain.gain.setValueAtTime(0.8, now); localGain.gain.exponentialRampToValueAtTime(0.01, now + 0.1);
+                osc.start(now); osc.stop(now + 0.1);
+            } else if (type === 'type') { 
+                osc.type = 'square'; osc.frequency.setValueAtTime(800 + Math.random()*200, now);
+                localGain.gain.setValueAtTime(0.02, now); localGain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+                osc.start(now); osc.stop(now + 0.05);
+            } else if (type === 'alarm') {
+                osc.type = 'square'; osc.frequency.setValueAtTime(400, now); osc.frequency.setValueAtTime(600, now + 0.2); osc.frequency.setValueAtTime(400, now + 0.4);
+                localGain.gain.setValueAtTime(0.1, now); localGain.gain.linearRampToValueAtTime(0, now + 0.6);
+                osc.start(now); osc.stop(now + 0.6);
+            } else if (type === 'explosion') {
+                osc.type = 'square'; osc.frequency.setValueAtTime(100, now); osc.frequency.exponentialRampToValueAtTime(1, now + 1);
+                localGain.gain.setValueAtTime(0.5, now); localGain.gain.exponentialRampToValueAtTime(0.01, now + 1);
+                osc.start(now); osc.stop(now + 1);
+            }
+        }
+
+        /* ==========================================================================
+           LÓGICA DE MENÚS Y BOTONES
+           ========================================================================== */
+        function openPauseMenu() {
+            if (!isPlaying || player.dead || isGameOver || isCinematic) return;
+            isPaused = true; 
+            closeAllSubMenus(); 
+            pauseMenu.style.display = 'flex';
+            if(audioCtx && audioCtx.state === 'running') audioCtx.suspend();
+        }
+
+        function closePauseMenu() {
+            isPaused = false; 
+            closeAllSubMenus(); 
+            pauseMenu.style.display = 'none';
+            if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function closeAllSubMenus() {
+            if(shopMenu) shopMenu.style.display = 'none'; 
+            if(controlsMenu) controlsMenu.style.display = 'none'; 
+            if(configMenu) configMenu.style.display = 'none'; 
+            if(inventoryMenu) inventoryMenu.style.display = 'none';
+            isShopOpen = false;
+        }
+
+        document.getElementById('btn-resume').addEventListener('click', closePauseMenu);
+        
+        document.getElementById('btn-open-controls').addEventListener('click', () => { 
+            configMenu.style.display = 'none'; 
+            controlsMenu.style.display = 'flex'; 
+        });
+        
+        document.getElementById('btn-open-config').addEventListener('click', () => { 
+            pauseMenu.style.display = 'none'; 
+            configMenu.style.display = 'flex'; 
+        });
+        
+        document.getElementById('btn-close-shop').addEventListener('click', () => { 
+            closeAllSubMenus(); 
+            closePauseMenu(); 
+        });
+        
+        document.getElementById('btn-close-controls').addEventListener('click', () => { 
+            closeAllSubMenus(); 
+            configMenu.style.display = 'flex'; 
+        });
+        
+        document.getElementById('btn-close-config').addEventListener('click', () => { 
+            closeAllSubMenus(); 
+            if (isAtMainMenu) {
+                mainMenu.style.display = 'flex';
+            } else {
+                pauseMenu.style.display = 'flex'; 
+            }
+        });
+
+        document.getElementById('btn-close-inventory').addEventListener('click', () => { 
+            closeAllSubMenus(); 
+            closePauseMenu(); 
+        });
+
+        document.getElementById('btn-quit-game').addEventListener('click', () => {
+            closePauseMenu();
+            isPlaying = false;
+            isGameOver = true;
+            isAtMainMenu = true;
+            cancelAnimationFrame(gameLoopId);
+            overlay.style.display = 'none';
+            mainMenu.style.display = 'flex';
+            if(audioCtx && audioCtx.state === 'running') audioCtx.suspend();
+        });
+
+        // Eventos del Nuevo Menú Principal
+        document.getElementById('btn-mm-start').addEventListener('click', () => {
+            mainMenu.style.display = 'none';
+            isAtMainMenu = false;
+            
+            if(!hasSeenIntro) playIntroCinematic(); 
+            else startGame();
+        });
+        
+        document.getElementById('btn-mm-config').addEventListener('click', () => {
+            mainMenu.style.display = 'none';
+            configMenu.style.display = 'flex';
+        });
+        
+        document.getElementById('btn-mm-donate').addEventListener('click', () => {
+            mainMenu.style.display = 'none';
+            donationMenu.style.display = 'flex';
+        });
+        
+        document.getElementById('btn-close-donate').addEventListener('click', () => {
+            donationMenu.style.display = 'none';
+            mainMenu.style.display = 'flex';
+        });
+
+        function updateShopUI() {
+            document.getElementById('shop-score').innerText = score;
+            
+            let nearMerchant = false;
+            for (let npc of npcs) {
+                if (Math.abs(player.x - npc.x) < 120 && Math.abs(player.y - npc.y) < 100) {
+                    nearMerchant = true; 
+                    break;
+                }
+            }
+            
+            const bDj = document.getElementById('btn-upg-dj');
+            const bWj = document.getElementById('btn-upg-wj');
+            const bN = document.getElementById('btn-upg-nuke');
+            const bA = document.getElementById('btn-upg-atomic');
+            const bL = document.getElementById('btn-upg-life');
+            
+            bDj.disabled = !nearMerchant || upgrades.doubleJump || score < 50; 
+            bDj.innerText = upgrades.doubleJump ? "[ INSTALADO ] DOBLE SALTO" : (nearMerchant ? "DOBLE SALTO (50 DATOS)" : "DOBLE SALTO (REQUIERE MERCADER)");
+            
+            bWj.disabled = !nearMerchant || upgrades.wallJump || score < 100; 
+            bWj.innerText = upgrades.wallJump ? "[ INSTALADO ] SALTO DE PARED" : (nearMerchant ? "SALTO DE PARED (100 DATOS)" : "SALTO DE PARED (REQUIERE MERCADER)");
+            
+            bN.disabled = !nearMerchant || upgrades.nuke || score < 10; 
+            bN.innerText = upgrades.nuke ? "[ INSTALADO ] BOMBA LÓGICA" : (nearMerchant ? "BOMBA LÓGICA (10 DATOS)" : "BOMBA LÓGICA (REQUIERE MERCADER)");
+            if(hasUsedNuke) bN.innerText = "[ AGOTADA ] BOMBA LÓGICA";
+            
+            bA.disabled = !nearMerchant || upgrades.atomic || score < 20000; 
+            bA.innerText = upgrades.atomic ? "[ INSTALADO ] ATOMIC" : (nearMerchant ? "ATOMIC (20000 DATOS)" : "ATOMIC (REQUIERE MERCADER)");
+            if(hasUsedAtomic) bA.innerText = "[ AGOTADA ] ATOMIC";
+            
+            bL.disabled = !nearMerchant || score < 150;
+            bL.innerText = nearMerchant ? "+1 VIDA MÁXIMA (150 DATOS)" : "+1 VIDA MÁXIMA (REQUIERE MERCADER)";
+        }
+
+        function updateInventoryUI() {
+            const invList = document.getElementById('inv-skills-list');
+            if(invList) {
+                invList.innerHTML = `
+                    <div style="color: ${upgrades.doubleJump ? '#0f0' : '#555'};">▶ DOBLE SALTO: ${upgrades.doubleJump ? 'ACTIVO' : 'NO INSTALADO'}</div>
+                    <div style="color: ${upgrades.wallJump ? '#0f0' : '#555'};">▶ SALTO DE PARED: ${upgrades.wallJump ? 'ACTIVO' : 'NO INSTALADO'}</div>
+                    <div style="color: ${upgrades.nuke ? '#0f0' : '#555'};">▶ BOMBA LÓGICA (P): ${upgrades.nuke ? (hasUsedNuke ? 'AGOTADA' : 'LISTA') : 'NO INSTALADA'}</div>
+                    <div style="color: ${upgrades.atomic ? '#0f0' : '#555'};">▶ ATOMIC QUASAR (Q): ${upgrades.atomic ? (hasUsedAtomic ? 'AGOTADA' : 'LISTO') : 'NO INSTALADO'}</div>
+                `;
+            }
+        }
+
+        document.getElementById('btn-upg-dj').addEventListener('click', () => { 
+            if(score >= 50 && !upgrades.doubleJump) { score -= 50; upgrades.doubleJump = true; playSound('coin'); updateScore(); updateShopUI(); triggerShake(2); } 
+        });
+        document.getElementById('btn-upg-wj').addEventListener('click', () => { 
+            if(score >= 100 && !upgrades.wallJump) { score -= 100; upgrades.wallJump = true; playSound('coin'); updateScore(); updateShopUI(); triggerShake(2); } 
+        });
+        document.getElementById('btn-upg-nuke').addEventListener('click', () => { 
+            if(score >= 10 && !upgrades.nuke && !hasUsedNuke) { score -= 10; upgrades.nuke = true; playSound('coin'); updateScore(); updateShopUI(); triggerShake(2); } 
+        });
+        document.getElementById('btn-upg-atomic').addEventListener('click', () => { 
+            if(score >= 20000 && !upgrades.atomic && !hasUsedAtomic) { score -= 20000; upgrades.atomic = true; playSound('coin'); updateScore(); updateShopUI(); triggerShake(2); } 
+        });
+        document.getElementById('btn-upg-life').addEventListener('click', () => { 
+            if(score >= 150) { score -= 150; upgrades.maxLives++; lives++; playSound('coin'); updateScore(); updateLives(); updateShopUI(); triggerShake(2); } 
+        });
+
+        let resetConfirmTimeout = null;
+        document.getElementById('btn-restart-full').addEventListener('click', (e) => {
+            e.target.blur(); window.focus(); 
+            if (e.target.innerText === "REINICIAR SISTEMA") {
+                e.target.innerText = "¿ESTÁS SEGURO? CLIC DE NUEVO";
+                e.target.style.backgroundColor = "#ff0055"; 
+                e.target.style.color = "#fff";
+                resetConfirmTimeout = setTimeout(() => { 
+                    e.target.innerText = "REINICIAR SISTEMA"; 
+                    e.target.style.backgroundColor = "transparent"; 
+                    e.target.style.color = "#ff0055"; 
+                }, 3000);
+            } else {
+                clearTimeout(resetConfirmTimeout);
+                e.target.innerText = "REINICIAR SISTEMA"; 
+                e.target.style.backgroundColor = "transparent"; 
+                e.target.style.color = "#ff0055";
+                startGame(true); 
+            }
+        });
+
+        // ==========================================================
+        // TECLADO
+        // ==========================================================
+        window.addEventListener('keydown', (e) => {
+            if(isCinematic || isAtMainMenu) return; 
+            
+            const key = e.key.toLowerCase();
+
+            if(e.code === 'Escape') {
+                if (isShopOpen || controlsMenu.style.display === 'flex' || configMenu.style.display === 'flex' || inventoryMenu.style.display === 'flex') {
+                    closeAllSubMenus(); 
+                    pauseMenu.style.display = 'flex';
+                } else if (isPaused) {
+                    closePauseMenu();
+                } else {
+                    openPauseMenu();
+                }
+            }
+            
+            if(key === 'e') {
+                if (!isPaused && !isCinematic) {
+                    for (let npc of npcs) {
+                        if (Math.abs(player.x - npc.x) < 120 && Math.abs(player.y - npc.y) < 100) {
+                            isPaused = true; 
+                            shopMenu.style.display = 'flex'; 
+                            isShopOpen = true; 
+                            updateShopUI();
+                            if(audioCtx && audioCtx.state === 'running') audioCtx.suspend();
+                            break;
+                        }
+                    }
+                }
+            }
+            
+            if(key === 'l') {
+                if (!isPaused) {
+                    isPaused = true; 
+                    shopMenu.style.display = 'flex'; 
+                    isShopOpen = true; 
+                    updateShopUI();
+                    if(audioCtx && audioCtx.state === 'running') audioCtx.suspend();
+                } else {
+                    if (isShopOpen) { 
+                        closeAllSubMenus(); 
+                        closePauseMenu(); 
+                    }
+                    else if (pauseMenu.style.display === 'flex') {
+                        pauseMenu.style.display = 'none';
+                        shopMenu.style.display = 'flex';
+                        isShopOpen = true;
+                        updateShopUI();
+                    }
+                }
+            }
+
+            if(key === 'i') {
+                if (!isPaused) {
+                    isPaused = true; 
+                    updateInventoryUI();
+                    inventoryMenu.style.display = 'flex'; 
+                    if(audioCtx && audioCtx.state === 'running') audioCtx.suspend();
+                } else {
+                    if (inventoryMenu.style.display === 'flex') { 
+                        closeAllSubMenus(); 
+                        closePauseMenu(); 
+                    }
+                    else if (pauseMenu.style.display === 'flex') {
+                        pauseMenu.style.display = 'none';
+                        updateInventoryUI();
+                        inventoryMenu.style.display = 'flex';
+                    }
+                }
+            }
+            
+            if(key === 'p') triggerNuke(); 
+            if(key === 'q') triggerAtomic(); 
+            
+            if(e.code === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = true;
+            if(e.code === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = true;
+            if(e.key === 'Shift') keys.dash = true;
+            
+            if(e.code === 'Space' || e.code === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+                if (!keys.jump) justPressedJump = true; 
+                keys.jump = true;
+                if(!isPlaying && overlay.style.display !== 'none') {
+                    handleStartClick();
+                }
+            }
+        });
+        
+        window.addEventListener('keyup', (e) => {
+            if(e.code === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keys.left = false;
+            if(e.code === 'ArrowRight' || e.key === 'd' || e.key === 'D') keys.right = false;
+            if(e.key === 'Shift') keys.dash = false;
+            if(e.code === 'Space' || e.code === 'ArrowUp' || e.key === 'w' || e.key === 'W') keys.jump = false;
+        });
+
+        window.addEventListener('touchstart', function enableTouch() {
+            document.getElementById('touch-controls').style.display = 'flex'; 
+            document.getElementById('touch-top-controls').style.display = 'flex';
+            window.removeEventListener('touchstart', enableTouch); 
+        });
+
+        function bindTouch(elementId, keyAction, isJump = false, isNuke = false, isAtomic = false, isDash = false) {
+            const el = document.getElementById(elementId);
+            if (!el) return;
+            el.addEventListener('touchstart', (e) => {
+                e.preventDefault(); 
+                if(isCinematic || isAtMainMenu) return;
+                
+                if (isJump) { 
+                    if (!keys.jump) justPressedJump = true; 
+                    keys.jump = true; 
+                    if(!isPlaying && overlay.style.display !== 'none') handleStartClick(); 
+                } 
+                else if (isNuke) triggerNuke(); 
+                else if (isAtomic) triggerAtomic(); 
+                else if (isDash) keys.dash = true;
+                else if (keyAction) keys[keyAction] = true;
+            }, {passive: false});
+            
+            el.addEventListener('touchend', (e) => { 
+                e.preventDefault(); 
+                if (isJump) keys.jump = false; 
+                else if (isDash) keys.dash = false;
+                else if (keyAction) keys[keyAction] = false; 
+            }, {passive: false});
+        }
+        
+        bindTouch('t-left', 'left'); 
+        bindTouch('t-right', 'right'); 
+        bindTouch('t-jump', null, true, false, false, false); 
+        bindTouch('t-nuke', null, false, true, false, false); 
+        bindTouch('t-atomic', null, false, false, true, false);
+        bindTouch('t-dash', null, false, false, false, true);
+
+        document.getElementById('touch-pause').addEventListener('touchstart', (e) => { 
+            e.preventDefault(); 
+            if(isCinematic || isAtMainMenu) return; 
+            if (isPaused) closePauseMenu(); else openPauseMenu(); 
+        }, {passive: false});
+        
+        document.getElementById('touch-interact').addEventListener('touchstart', (e) => {
+            e.preventDefault(); 
+            if(isCinematic || isAtMainMenu) return;
+            if (!isPaused) {
+                for (let npc of npcs) {
+                    if (Math.abs(player.x - npc.x) < 120 && Math.abs(player.y - npc.y) < 100) {
+                        isPaused = true; 
+                        shopMenu.style.display = 'flex'; 
+                        isShopOpen = true; 
+                        updateShopUI();
+                        if(audioCtx && audioCtx.state === 'running') audioCtx.suspend();
+                        break;
+                    }
+                }
+            }
+        }, {passive: false});
+
+        document.getElementById('touch-inv').addEventListener('touchstart', (e) => {
+            e.preventDefault(); 
+            if(isCinematic || isAtMainMenu) return;
+            if(!isPaused) { 
+                isPaused = true; 
+                updateInventoryUI();
+                inventoryMenu.style.display = 'flex'; 
+                if(audioCtx && audioCtx.state === 'running') audioCtx.suspend();
+            } 
+            else if (inventoryMenu.style.display === 'flex') { 
+                closeAllSubMenus(); 
+                closePauseMenu(); 
+            }
+        }, {passive: false});
+
+        /* ==========================================================================
+           CINEMÁTICAS (INTRO Y HABILIDADES)
+           ========================================================================== */
+        let introSkipped = false;
+        const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+        async function playIntroCinematic() {
+            if(hasSeenIntro) { startGame(); return; }
+            initAudio(); 
+            isCinematic = true; 
+            overlay.style.display = 'none';
+            const introDiv = document.getElementById('intro-cinematic');
+            const consoleDiv = document.getElementById('intro-console');
+            introDiv.style.display = 'flex'; 
+            introSkipped = false;
+
+            const lines = [
+                { text: "> INICIANDO CONEXIÓN CON SERVIDOR NEXUS...", class: "typewriter-text" },
+                { text: "> ESTADO: CRÍTICO. INFECCIÓN DETECTADA EN 98% DE SECTORES.", class: "typewriter-text" },
+                { text: "> ENTIDAD PARASITARIA 'EL ENJAMBRE' HA TOMADO EL CONTROL.", class: "glitch-text" },
+                { text: "> DESPERTANDO PROTOCOLO DE PURGA V.7...", class: "typewriter-text" },
+                { text: "> TÚ ERES LA ÚLTIMA ESPERANZA DE LOS DATOS HUMANOS.", class: "typewriter-text" },
+                { text: "> SISTEMA ONLINE.", class: "typewriter-text" }
+            ];
+
+            for (let i = 0; i < lines.length; i++) {
+                if (introSkipped) break;
+                let p = document.createElement('p'); 
+                p.className = lines[i].class; 
+                consoleDiv.appendChild(p);
+                for (let char of lines[i].text) { 
+                    if (introSkipped) break; 
+                    p.innerHTML += char; 
+                    if(Math.random() > 0.5) playSound('type'); 
+                    await sleep(30); 
+                }
+                p.style.opacity = 1; 
+                if (!introSkipped) await sleep(1000);
+            }
+            if (!introSkipped) await sleep(1000); 
+            endIntro();
+        }
+        
+        function endIntro() { 
+            document.getElementById('intro-cinematic').style.display = 'none'; 
+            document.getElementById('intro-console').innerHTML = ''; 
+            isCinematic = false; 
+            hasSeenIntro = true; 
+            startGame(); 
+        }
+        
+        document.getElementById('skip-btn').addEventListener('click', () => { 
+            introSkipped = true; 
+            endIntro(); 
+        });
+
+        function handleStartClick() { 
+            if (overlay.style.display === 'none') return; 
+            if(!hasSeenIntro) playIntroCinematic(); else startGame(); 
+        }
+        
+        document.getElementById('start-btn').addEventListener('click', (e) => {
+            e.target.blur(); 
+            handleStartClick();
+        });
+
+        function updateNukeUI() { } 
+
+        async function triggerNuke() {
+            if(!isPlaying || isPaused || player.dead || !upgrades.nuke || hasUsedNuke || isCinematic) return;
+            isCinematic = true; 
+            hasUsedNuke = true; 
+            
+            const cinematic = document.getElementById('nuke-cinematic');
+            const bg = document.getElementById('nuke-bg');
+            const cutin = document.getElementById('nuke-cutin');
+            const portrait = document.getElementById('nuke-portrait');
+            const eye = document.getElementById('nuke-eye');
+            const hand = document.getElementById('nuke-hand');
+            const text = document.getElementById('nuke-text');
+            const spark = document.getElementById('nuke-spark');
+            const shockwave = document.getElementById('nuke-shockwave');
+            const box = document.getElementById('nuke-text-box');
+
+            portrait.style.backgroundColor = "var(--player-color)"; 
+            portrait.style.boxShadow = "inset -10px -10px 0 rgba(0,0,0,0.3), 0 0 50px var(--player-color)"; 
+            eye.style.backgroundColor = "#ff0055"; 
+            eye.style.boxShadow = "0 0 20px #ff0055"; 
+            hand.style.backgroundColor = "var(--player-color)"; 
+            spark.style.boxShadow = "0 0 50px white, 0 0 100px #ff0055"; 
+            box.style.boxShadow = "10px 10px 0 rgba(255,0,85,0.5)"; 
+            shockwave.style.border = "40px solid #ff0055";
+            
+            cinematic.style.display = 'block'; 
+            bg.style.opacity = '1';
+            
+            if(audioCtx && audioCtx.state === 'running') audioCtx.suspend(); 
+            await sleep(600); 
+            if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+            
+            cutin.style.left = '0'; 
+            playSound('bounce'); 
+            await sleep(800); 
+            
+            text.innerText = "SISTEMA SOBRECARGADO..."; playSound('coin'); await sleep(1200);
+            text.innerText = "INICIANDO PURGA..."; playSound('coin'); await sleep(1200);
+            text.innerText = "¡LLEGÓ TU FIN..."; playSound('coin'); await sleep(1200);
+            text.innerText = "¡BOMBA LÓGICA!"; playSound('jump'); await sleep(800); 
+            
+            spark.style.display = 'block'; 
+            playSound('snap'); 
+            await sleep(150); 
+            spark.style.display = 'none'; 
+            await sleep(600); 
+            
+            cutin.style.display = 'none'; 
+            shockwave.style.opacity = '1'; 
+            shockwave.style.transition = 'transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275)'; 
+            shockwave.style.transform = 'translate(-50%, -50%) scale(1)'; 
+            await sleep(600);
+            
+            playSound('rage'); 
+            triggerShake(30); 
+            shockwave.style.transition = 'transform 0.2s ease-out, opacity 0.2s'; 
+            shockwave.style.transform = 'translate(-50%, -50%) scale(150)'; 
+            shockwave.style.opacity = '0';
+            
+            document.body.style.backgroundColor = "#fff"; 
+            await sleep(200);
+
+            for(let i = enemies.length - 1; i >= 0; i--) {
+                let enemy = enemies[i]; 
+                if(enemy.el) enemy.el.style.display = 'none';
+                
+                score += enemy.isOverlord ? 10000 : (enemy.isMega ? 5000 : (enemy.isBoss ? 2000 : 50));
+                let msg = enemy.isOverlord ? "¡OVERLORD BORRADO!" : (enemy.isMega ? "¡MEGA NÚCLEO BORRADO!" : (enemy.isBoss ? "¡NÚCLEO BORRADO!" : "BORRADO"));
+                let color = enemy.isOverlord ? "#00ff00" : (enemy.isMega ? "#ff0055" : (enemy.isBoss ? varBossColor() : varEnemyColor()));
+                
+                spawnParticles(enemy.x + enemy.width/2, enemy.y + enemy.height/2, color); 
+                spawnFloatingText(enemy.x, enemy.y, msg, color);
+                
+                if (enemy.isBoss || enemy.isPrisma) { 
+                    exitTile = { x: enemy.x + 16, y: enemy.y + 56, width: TILE_SIZE, height: TILE_SIZE }; 
+                    createTile(exitTile.x, exitTile.y, 'tile-exit'); 
+                }
+                enemies.splice(i, 1); 
+            }
+            
+            updateScore(); 
+            document.body.style.backgroundColor = "var(--bg-color)"; 
+            cinematic.style.display = 'none'; 
+            bg.style.opacity = '0'; 
+            cutin.style.left = '-100%'; 
+            cutin.style.display = 'flex'; 
+            text.innerText = ""; 
+            shockwave.style.transform = 'translate(-50%, -50%) scale(0)'; 
+            isCinematic = false; 
+        }
+
+        // ==========================================
+        // NUEVA CINEMÁTICA ATOMIC: OMEGA QUASAR
+        // ==========================================
+        async function triggerAtomic() {
+            if(!isPlaying || isPaused || player.dead || !upgrades.atomic || hasUsedAtomic || isCinematic) return;
+            isCinematic = true; 
+            hasUsedAtomic = true; 
+            
+            if(audioCtx && audioCtx.state === 'running') audioCtx.suspend(); 
+            await sleep(400); 
+            if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+
+            let text = document.getElementById('atomic-text');
+            if(!text) {
+                text = document.createElement('div');
+                text.id = 'atomic-text';
+                text.style.position = 'absolute';
+                text.style.top = '15%';
+                text.style.width = '100%';
+                text.style.textAlign = 'center';
+                text.style.fontSize = '28px';
+                text.style.color = '#00ffff';
+                text.style.textShadow = '0 0 10px #00ffff, 0 0 30px #0055ff';
+                text.style.letterSpacing = '5px';
+                text.style.zIndex = '10000';
+                text.style.fontWeight = 'bold';
+                document.getElementById('ui-layer').appendChild(text);
+            }
+            text.style.display = 'block';
+            text.innerText = "ALERTA: SINGULARIDAD CUÁNTICA";
+
+            const animCanvas = document.createElement('canvas');
+            animCanvas.id = 'atomic-quasar-canvas';
+            animCanvas.style.position = 'fixed';
+            animCanvas.style.top = '0';
+            animCanvas.style.left = '0';
+            animCanvas.style.width = '100vw';
+            animCanvas.style.height = '100vh';
+            animCanvas.style.zIndex = '45000'; 
+            animCanvas.style.pointerEvents = 'none';
+            animCanvas.style.mixBlendMode = 'screen'; 
+            document.body.appendChild(animCanvas);
+
+            const ctx = animCanvas.getContext('2d', { alpha: true }); 
+            let width = animCanvas.width = window.innerWidth;
+            let height = animCanvas.height = window.innerHeight;
+            let cx = width / 2;
+            let cy = height / 2;
+
+            let animPhase = 1; 
+            let animTime = 0;
+            let systemShake = 0;
+            let flashAlpha = 0;
+            let shockRadius = 0;
+            let freezeFrame = false; 
+
+            class AccretionParticle {
+                constructor() { this.reset(); this.angle = Math.random() * Math.PI * 2; }
+                reset() {
+                    this.radius = 80 + Math.random() * 350;
+                    this.speed = (500 / this.radius) * 0.005; 
+                    this.yOffset = (Math.random() - 0.5) * (this.radius * 0.15); 
+                    this.hue = 180 + Math.random() * 60; 
+                    this.size = Math.random() * 2.5 + 0.5;
+                }
+                update(phase, tilt, rot) {
+                    if (phase === 2) {
+                        this.speed += 0.0002; 
+                        this.radius -= 0.5;   
+                    } else if (phase === 3) {
+                        this.radius *= 0.85;  
+                        this.speed += 0.05;   
+                    }
+                    this.angle += this.speed;
+                    let x = Math.cos(this.angle) * this.radius;
+                    let y = Math.sin(this.angle) * this.radius * tilt + this.yOffset;
+                    let px = cx + x * Math.cos(rot) - y * Math.sin(rot);
+                    let py = cy + x * Math.sin(rot) + y * Math.cos(rot);
+                    ctx.fillStyle = `hsl(${this.hue}, 100%, 60%)`;
+                    ctx.beginPath();
+                    ctx.arc(px, py, this.size, 0, Math.PI*2);
+                    ctx.fill();
+                }
+            }
+
+            class JetParticle {
+                constructor() { this.reset(); }
+                reset() {
+                    this.x = (Math.random() - 0.5) * 15; 
+                    this.y = 0;
+                    this.vy = (Math.random() > 0.5 ? 1 : -1) * (15 + Math.random() * 40); 
+                    this.life = 1;
+                    this.decay = 0.02 + Math.random() * 0.05;
+                }
+                update(phase, rot) {
+                    if(phase === 3) return; 
+                    this.y += this.vy;
+                    this.life -= this.decay;
+                    let perpRot = rot + Math.PI/2;
+                    let px = cx + this.x * Math.cos(perpRot) - this.y * Math.sin(perpRot);
+                    let py = cy + this.x * Math.sin(perpRot) + this.y * Math.cos(perpRot);
+                    ctx.fillStyle = `rgba(200, 255, 255, ${this.life})`;
+                    ctx.beginPath();
+                    ctx.arc(px, py, Math.random()*3+1, 0, Math.PI*2);
+                    ctx.fill();
+                    if(this.life <= 0) this.reset();
+                }
+            }
+
+            class DataDebris {
+                constructor() { this.reset(); }
+                reset() {
+                    this.x = (Math.random() - 0.5) * width * 2 + cx;
+                    this.y = (Math.random() - 0.5) * height * 2 + cy;
+                    this.char = ['0','1','X','NULL','ERR'][Math.floor(Math.random()*5)];
+                }
+                update(phase) {
+                    let dx = cx - this.x; let dy = cy - this.y;
+                    let dist = Math.sqrt(dx*dx + dy*dy);
+                    let pull = 1000 / (dist + 1);
+                    if(phase === 3) pull *= 15; 
+                    this.x += (dx/dist) * pull;
+                    this.y += (dy/dist) * pull;
+                    ctx.fillStyle = `rgba(0, 255, 255, ${Math.min(1, dist/200)})`;
+                    ctx.font = "12px monospace";
+                    ctx.fillText(this.char, this.x, this.y);
+                    if(dist < 30) this.reset();
+                }
+            }
+
+            let diskParticles = Array.from({length: 1200}, () => new AccretionParticle());
+            let jetParticles = Array.from({length: 300}, () => new JetParticle());
+            let dataDebris = Array.from({length: 150}, () => new DataDebris());
+            let animFrameId;
+
+            function renderCanvas() {
+                if(freezeFrame) {
+                    animFrameId = requestAnimationFrame(renderCanvas);
+                    return; 
+                }
+                animTime += 0.016;
+                let tX = (Math.random() - 0.5) * systemShake;
+                let tY = (Math.random() - 0.5) * systemShake;
+                systemShake *= 0.92;
+
+                ctx.save();
+                ctx.translate(tX, tY);
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.fillStyle = `rgba(0, 5, 10, ${animPhase >= 4 ? 1 : 0.3})`;
+                ctx.fillRect(-100, -100, width+200, height+200);
+                ctx.globalCompositeOperation = 'screen';
+
+                if (animPhase <= 3) {
+                    let diskTilt = 0.3 + Math.sin(animTime * 0.5) * 0.1; 
+                    let diskRot = animTime * 0.2; 
+
+                    dataDebris.forEach(p => p.update(animPhase));
+                    jetParticles.forEach(p => p.update(animPhase, diskRot));
+                    diskParticles.forEach(p => p.update(animPhase, diskTilt, diskRot));
+
+                    ctx.globalCompositeOperation = 'source-over';
+                    let glowSize = animPhase === 3 ? 40 : 100 + Math.sin(animTime*10)*10;
+                    let glow = ctx.createRadialGradient(cx, cy, 20, cx, cy, glowSize);
+                    glow.addColorStop(0, 'black');
+                    glow.addColorStop(0.3, 'black');
+                    glow.addColorStop(0.6, 'rgba(0, 255, 255, 0.8)');
+                    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                    
+                    ctx.fillStyle = glow;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, glowSize, 0, Math.PI*2);
+                    ctx.fill();
+
+                    if (animPhase === 3 && Math.random() > 0.3) {
+                        ctx.restore(); 
+                        let slices = Math.floor(Math.random() * 5) + 2;
+                        for(let i=0; i<slices; i++) {
+                            let sy = Math.random() * height;
+                            let sh = Math.random() * 80 + 20;
+                            let dx = (Math.random() - 0.5) * 120; 
+                            ctx.drawImage(animCanvas, 0, sy, width, sh, dx, sy, width, sh);
+                            ctx.globalCompositeOperation = 'screen';
+                            ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,0,0,0.2)' : 'rgba(0,255,255,0.2)';
+                            ctx.fillRect(0, sy, width, sh);
+                            ctx.globalCompositeOperation = 'source-over';
+                        }
+                        ctx.save(); 
+                    }
+                } 
+                else if (animPhase === 4) {
+                    ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha})`;
+                    ctx.fillRect(0, 0, width, height);
+
+                    shockRadius += 100;
+                    ctx.strokeStyle = `rgba(0, 255, 255, ${flashAlpha})`;
+                    ctx.lineWidth = 50 * flashAlpha;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, shockRadius, 0, Math.PI*2);
+                    ctx.stroke();
+
+                    ctx.translate(cx, cy);
+                    ctx.rotate(animTime * 0.1);
+                    ctx.beginPath();
+                    for(let i=0; i<40; i++) {
+                        ctx.moveTo(0,0);
+                        let a = (i/40) * Math.PI * 2;
+                        ctx.lineTo(Math.cos(a)*2500, Math.sin(a)*2500);
+                    }
+                    ctx.strokeStyle = `rgba(255, 255, 255, ${flashAlpha * 0.6})`;
+                    ctx.lineWidth = 15;
+                    ctx.stroke();
+                    ctx.translate(-cx, -cy);
+
+                    flashAlpha *= 0.88;
+                } 
+                else if (animPhase === 5) {
+                    ctx.globalCompositeOperation = 'screen';
+                    jetParticles.forEach(p => {
+                        p.y += p.vy * 0.2; 
+                        ctx.fillStyle = `rgba(0, 255, 255, ${Math.random()*0.5})`;
+                        ctx.fillRect((p.x*50+width)%width, p.y%height, 2, Math.random()*20+5);
+                    });
+                }
+
+                ctx.restore();
+                animFrameId = requestAnimationFrame(renderCanvas);
+            }
+            
+            renderCanvas();
+
+            playSound('jump'); 
+            await sleep(1500); 
+
+            animPhase = 2; 
+            if(text) {
+                text.innerText = "PROTOCOLO OMEGA";
+                text.style.color = "#ff0000";
+                text.style.textShadow = "0 0 10px #ff0000, 0 0 30px #ff0000";
+            }
+            playSound('charge'); 
+            
+            let shakeInterval = setInterval(() => triggerShake(Math.random() * 8 + 4), 50);
+            
+            for(let i=0; i<50; i++) {
+                systemShake += 1;
+                await sleep(50);
+            }
+            clearInterval(shakeInterval);
+
+            animPhase = 3; 
+            if(text) text.innerText = "COLAPSO CRÍTICO";
+            systemShake = 60; 
+            playSound('hurt');
+
+            await sleep(800); 
+
+            freezeFrame = true; 
+            systemShake = 0;
+            if(text) text.style.display = "none";
+            document.getElementById('game-container').style.filter = "invert(1) contrast(3)"; 
+            await sleep(200); 
+
+            freezeFrame = false;
+            animPhase = 4;
+            systemShake = 150; 
+            flashAlpha = 1;
+            triggerShake(100); 
+            playSound('rage');
+            
+            document.getElementById('game-container').style.filter = "brightness(5)"; 
+            await sleep(100); 
+            document.getElementById('game-container').style.filter = "none";
+
+            for(let i = enemies.length - 1; i >= 0; i--) {
+                let enemy = enemies[i]; 
+                if(enemy.el) enemy.el.remove(); 
+                score += enemy.isOverlord ? 10000 : (enemy.isMega ? 5000 : (enemy.isBoss ? 2000 : (enemy.isPrisma ? 50000 : 50)));
+                
+                let msg = enemy.isOverlord ? "¡OVERLORD DESTRUIDO!" : (enemy.isMega ? "¡MEGA NÚCLEO BORRADO!" : (enemy.isPrisma ? "¡DIOS DIGITAL ERRADICADO!" : "DESINTEGRADO"));
+                spawnParticles(enemy.x + enemy.width/2, enemy.y + enemy.height/2, "#00ffff"); 
+                spawnFloatingText(enemy.x, enemy.y, msg, "#00ffff");
+                
+                if (enemy.isBoss || enemy.isPrisma) { 
+                    exitTile = { x: enemy.x + 16, y: enemy.y + 56, width: TILE_SIZE, height: TILE_SIZE }; 
+                    createTile(exitTile.x, exitTile.y, 'tile-exit'); 
+                }
+                enemies.splice(i, 1); 
+            }
+            
+            updateScore(); 
+            atomicLevelsRemaining = 4; 
+            isRadioactiveMode = true; 
+            if(typeof radioactiveOverlay !== 'undefined') {
+                radioactiveOverlay.style.background = 'rgba(0, 20, 40, 0.5)'; 
+                radioactiveOverlay.style.boxShadow = 'inset 0 0 150px rgba(0, 255, 255, 0.3)';
+                radioactiveOverlay.style.display = 'block';
+            }
+
+            await sleep(800); 
+            
+            animPhase = 5; 
+            await sleep(4000); 
+
+            animCanvas.style.transition = 'opacity 2s';
+            animCanvas.style.opacity = '0';
+            
+            await sleep(2000);
+            cancelAnimationFrame(animFrameId);
+            animCanvas.remove();
+            if(text) text.style.display = 'none';
+            isCinematic = false; 
+        }
+
+        // ==========================================================================
+        // MOTOR DE FONDO RPG (LUNA, MONTAÑAS Y LUCIÉRNAGAS)
+        // ==========================================================================
+        let rpgAnimId;
+        let rpgTime = 0;
+        let rpgStars = [];
+        let rpgFireflies = [];
+
+        class RPGStar {
+            constructor(w, h) {
+                this.w = w; this.h = h;
+                this.x = Math.random() * w;
+                this.y = Math.random() * (h * 0.6);
+                this.size = Math.random() * 1.5;
+                this.ts = Math.random() * 0.05 + 0.01;
+            }
+            draw(ctx, t) {
+                let alpha = Math.sin(t * this.ts * 10) * 0.5 + 0.5;
+                ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+                ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI*2); ctx.fill();
+            }
+        }
+
+        class RPGFirefly {
+            constructor(w, h) {
+                this.w = w; this.h = h;
+                this.reset();
+                this.y = Math.random() * h;
+            }
+            reset() {
+                this.x = Math.random() * this.w;
+                this.y = this.h + Math.random() * 100;
+                this.size = Math.random() * 2 + 1;
+                this.angle = Math.random() * Math.PI * 2;
+                this.speedY = Math.random() * 1 + 0.5;
+                this.isGlitch = false;
+            }
+            draw(ctx) {
+                this.y -= this.speedY;
+                this.angle += 0.05;
+                this.x += Math.sin(this.angle) * 1;
+                if (Math.random() > 0.95) this.isGlitch = !this.isGlitch;
+
+                if (this.isGlitch) {
+                    ctx.fillStyle = "rgba(0, 255, 255, 0.8)";
+                    ctx.font = "10px monospace";
+                    ctx.fillText(Math.random()>0.5?"1":"0", this.x, this.y);
+                } else {
+                    ctx.fillStyle = `rgba(200, 255, 100, ${Math.random() * 0.5 + 0.5})`;
+                    ctx.shadowBlur = 5; ctx.shadowColor = "#cf6";
+                    ctx.beginPath(); ctx.arc(this.x, this.y, this.size, 0, Math.PI*2); ctx.fill();
+                    ctx.shadowBlur = 0;
+                }
+                if (this.y < -20) this.reset();
+            }
+        }
+
+        function startRPGBg() {
+            const cvs = document.getElementById('rpg-canvas');
+            if(!cvs) return;
+            cvs.style.display = 'block';
+            cvs.width = window.innerWidth;
+            cvs.height = window.innerHeight;
+            rpgStars = Array.from({length: 150}, () => new RPGStar(cvs.width, cvs.height));
+            rpgFireflies = Array.from({length: 80}, () => new RPGFirefly(cvs.width, cvs.height));
+            rpgTime = 0;
+            if(rpgAnimId) cancelAnimationFrame(rpgAnimId);
+            loopRPGBg();
+        }
+
+        function stopRPGBg() {
+            const cvs = document.getElementById('rpg-canvas');
+            if(cvs) cvs.style.display = 'none';
+            if(rpgAnimId) cancelAnimationFrame(rpgAnimId);
+        }
+
+        function loopRPGBg() {
+            const cvs = document.getElementById('rpg-canvas');
+            if(!cvs || cvs.style.display === 'none') return;
+            const ctx = cvs.getContext('2d');
+            let w = cvs.width, h = cvs.height;
+            rpgTime += 0.016;
+
+            ctx.clearRect(0, 0, w, h);
+            
+            let skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+            skyGrad.addColorStop(0, "#050B14");
+            skyGrad.addColorStop(0.5, "#1A1025");
+            skyGrad.addColorStop(1, "#000000");
+            ctx.fillStyle = skyGrad; 
+            ctx.fillRect(0, 0, w, h);
+
+            rpgStars.forEach(s => s.draw(ctx, rpgTime));
+
+            ctx.save();
+            let moonX = w * 0.7; let moonY = h * 0.3; let moonR = h * 0.2;
+            let moonGlow = ctx.createRadialGradient(moonX, moonY, moonR*0.8, moonX, moonY, moonR*2);
+            moonGlow.addColorStop(0, "rgba(200, 220, 255, 0.4)");
+            moonGlow.addColorStop(1, "rgba(0, 0, 0, 0)");
+            ctx.fillStyle = moonGlow; ctx.fillRect(0, 0, w, h);
+
+            ctx.beginPath(); ctx.arc(moonX, moonY, moonR, 0, Math.PI*2);
+            ctx.fillStyle = "#e6f0ff"; ctx.fill();
+
+            ctx.strokeStyle = "rgba(0, 255, 255, 0.15)"; ctx.lineWidth = 1;
+            ctx.beginPath();
+            for(let i=1; i<5; i++) {
+                ctx.ellipse(moonX, moonY, moonR, moonR * (i/5), 0, 0, Math.PI*2);
+                ctx.ellipse(moonX, moonY, moonR * (i/5), moonR, 0, 0, Math.PI*2);
+            }
+            ctx.stroke();
+            ctx.restore();
+
+            ctx.fillStyle = "#0A0D15";
+            ctx.beginPath(); ctx.moveTo(0, h);
+            for(let x=0; x<=w; x+=50) {
+                let mHeight = h*0.6 + Math.sin(x*0.01 + 2) * 50 + Math.cos(x*0.02) * 80;
+                ctx.lineTo(x, mHeight);
+            }
+            ctx.lineTo(w, h); ctx.fill();
+
+            rpgFireflies.forEach(f => f.draw(ctx));
+
+            rpgAnimId = requestAnimationFrame(loopRPGBg);
+        }
+
+        window.addEventListener('resize', () => {
+            const cvs = document.getElementById('rpg-canvas');
+            if(cvs && cvs.style.display === 'block') {
+                cvs.width = window.innerWidth;
+                cvs.height = window.innerHeight;
+            }
+        });
+
+        // ==========================================================================
+        // HELPERS PROYECTILES DE PRISMA
+        // ==========================================================================
+        function createPrismaProjectile(type, x, y, vx=0, vy=0, owner=null, offsetAngle=0) {
+            let el = document.createElement('div');
+            el.className = type === "ORB" ? "prisma-orb" : (type === "SHOCKWAVE" ? "prisma-shockwave" : "prisma-laser");
+            entitiesEl.appendChild(el);
+            prismaProjectiles.push({ type, x, y, vx, vy, el, bounces: 3, life: 1, owner, offsetAngle });
+        }
+
+        function clearPrismaProjectiles() {
+            prismaProjectiles.forEach(p => { if (p.el) p.el.remove(); });
+            prismaProjectiles = [];
+        }
+
+        /* ==========================================================================
+           LÓGICA DEL JUEGO
+           ========================================================================== */
+        function loadLevel(index) {
+            if(index >= levels.length) { 
+                showMenu("VICTORY", "¡AMENAZA ERRADICADA!"); 
+                return; 
+            }
+
+            if ([6, 13, 18, 23].includes(index)) {
+                document.documentElement.style.setProperty('--bg-color', '#050B14');
+                document.documentElement.style.setProperty('--ground-color', '#3d404a');
+                document.documentElement.style.setProperty('--ground-top', '#3e703f');
+                document.getElementById('bg-parallax').style.display = 'none'; 
+                if (typeof startRPGBg === 'function') startRPGBg(); 
+            } else {
+                document.documentElement.style.setProperty('--bg-color', '#0d0e12');
+                document.documentElement.style.setProperty('--ground-color', '#2b6b47');
+                document.documentElement.style.setProperty('--ground-top', '#3d8a5c');
+                document.getElementById('bg-parallax').style.display = 'block'; 
+                if (typeof stopRPGBg === 'function') stopRPGBg(); 
+            }
+
+            levelGeomEl.innerHTML = ''; 
+            entitiesEl.innerHTML = '';
+            solidTiles = []; 
+            dangerTiles = []; 
+            bounceTiles = []; 
+            collectibles = []; 
+            enemies = [];
+            npcs = [];
+            keyItems = []; 
+            doors = []; 
+            fragileTiles = []; 
+            clearPrismaProjectiles(); 
+            exitTile = null;
+            
+            player.dead = false; 
+            hasKey = false; 
+            updateKeyUI();
+
+            const map = levels[index];
+            levelDisplay.innerText = index + 1;
+
+            for(let row = 0; row < map.length; row++) {
+                for(let col = 0; col < map[row].length; col++) {
+                    const char = map[row][col]; 
+                    const x = col * TILE_SIZE; 
+                    const y = row * TILE_SIZE;
+
+                    if(char === 'G') createTile(x, y, 'tile-ground', solidTiles);
+                    else if(char === '^') createTile(x, y, 'tile-spike', dangerTiles);
+                    else if(char === 'T') { 
+                        createTile(x, y, 'tile-bounce', bounceTiles); 
+                        solidTiles.push({ x, y, width: TILE_SIZE, height: TILE_SIZE }); 
+                    }
+                    else if(char === 'F') {
+                        fragileTiles.push({ x, y, width: TILE_SIZE, height: TILE_SIZE, el: createTile(x, y, 'tile-fragile', solidTiles), timer: 30, broken: false });
+                    }
+                    else if(char === 'D') {
+                        doors.push({ x, y, width: TILE_SIZE, height: TILE_SIZE, el: createTile(x, y, 'tile-door', solidTiles) });
+                    }
+                    else if(char === 'K') { 
+                        const div = document.createElement('div'); 
+                        div.className = 'tile tile-key'; 
+                        div.style.left = `${x}px`; 
+                        div.style.top = `${y}px`; 
+                        entitiesEl.appendChild(div); 
+                        keyItems.push({ x, y, width: TILE_SIZE, height: TILE_SIZE, el: div, collected: false }); 
+                    }
+                    else if(char === 'X') { 
+                        exitTile = { x, y, width: TILE_SIZE, height: TILE_SIZE }; 
+                        createTile(x, y, 'tile-exit'); 
+                    }
+                    else if(char === 'S') { 
+                        const div = document.createElement('div');
+                        div.className = 'entity facing-left';
+                        div.style.left = `${x + 8}px`;
+                        div.style.top = `${y + 4}px`;
+                        
+                        div.innerHTML = `
+                            <div style="position:absolute; bottom:0; left:-40px; width:40px; height:30px;">
+                                <div style="position:absolute; bottom:0; left:10px; width:20px; height:8px; background:#4a2e15; border-radius:4px;"></div>
+                                <div style="position:absolute; bottom:5px; left:15px; width:10px; height:15px; background:#ff6600; border-radius:50% 50% 20% 20%; box-shadow:0 0 20px #ff6600, 0 0 40px #ff0000; animation: blink 0.5s infinite alternate;"></div>
+                                <div style="position:absolute; bottom:5px; left:12px; width:6px; height:10px; background:#ffcc00; border-radius:50% 50% 20% 20%; animation: blink 0.3s infinite alternate-reverse;"></div>
+                            </div>
+                            <div style="width: 100%; height: 100%; background: #1c1826; border-radius: 40% 40% 10% 10%; position:relative; box-shadow: inset -5px -5px 15px #000;">
+                                <div style="position:absolute; top:-5px; left:5px; width:38px; height:30px; background:#120f1a; border-radius:50%;">
+                                    <div style="position:absolute; top:12px; right:10px; width:4px; height:4px; background:#0ff; box-shadow:0 0 10px #0ff; animation: blink 3s infinite;"></div>
+                                    <div style="position:absolute; top:12px; right:20px; width:4px; height:4px; background:#0ff; box-shadow:0 0 10px #0ff; animation: blink 3s infinite;"></div>
+                                </div>
+                            </div>
+                        `;
+                        entitiesEl.appendChild(div);
+                        
+                        const text = document.createElement('div');
+                        text.className = 'floating-text';
+                        text.innerText = "[E] HABLAR";
+                        text.style.color = "#ffcc00"; 
+                        text.style.left = `${x - 20}px`;
+                        text.style.top = `${y - 30}px`;
+                        entitiesEl.appendChild(text);
+
+                        npcs.push({ x: x+8, y: y+4, width: 48, height: 60, el: div, textEl: text });
+                    }
+                    else if(char === 'Z') { 
+                        const div = document.createElement('div');
+                        div.className = 'entity boss-prisma';
+                        div.style.left = `${x}px`;
+                        div.style.top = `${y}px`;
+                        div.innerHTML = `<div class="core"><div class="core-inner"></div></div>`;
+                        entitiesEl.appendChild(div);
+                        
+                        enemies.push({ 
+                            isPrisma: true, x: x, y: y, width: 80, height: 80, 
+                            vx: 0, vy: 0, hp: 25, maxHp: 25, targetX: x, targetY: y,
+                            scaleX: 1, scaleY: 1, rotation: 45, state: "IDLE", timer: 0,
+                            isInvulnerable: false, lasersActive: false, el: div 
+                        });
+                    }
+                    else if(char === 'C') createCollectible(x, y);
+                    else if(char === 'E') { 
+                        if(!isRadioactiveMode) createEntity(x, y, 'E'); 
+                    }
+                    else if(char === 'B' || char === 'M' || char === 'O') {
+                        if(!isRadioactiveMode) {
+                            createEntity(x, y, char);
+                        } else { 
+                            exitTile = { x: x, y: y, width: TILE_SIZE, height: TILE_SIZE }; 
+                            createTile(exitTile.x, exitTile.y, 'tile-exit'); 
+                        }
+                    }
+                    else if(char === 'P') { 
+                        player.x = x + 8; 
+                        player.y = y + 4; 
+                        player.vx = 0; 
+                        player.vy = 0; 
+                        playerEl.style.left = `${player.x}px`; 
+                        playerEl.style.top = `${player.y}px`; 
+                    }
+                }
+            }
+        }
+
+        function createTile(x, y, className, arrayToPush = null) { 
+            const div = document.createElement('div'); 
+            div.className = `tile ${className}`; 
+            div.style.left = `${x}px`; 
+            div.style.top = `${y}px`; 
+            levelGeomEl.appendChild(div); 
+            if(arrayToPush) arrayToPush.push({ x, y, width: TILE_SIZE, height: TILE_SIZE }); 
+            return div; 
+        }
+
+        function createCollectible(x, y) { 
+            const div = document.createElement('div'); 
+            div.className = 'tile tile-coin'; 
+            div.style.left = `${x}px`; 
+            div.style.top = `${y}px`; 
+            entitiesEl.appendChild(div); 
+            collectibles.push({ x, y, width: TILE_SIZE, height: TILE_SIZE, el: div, collected: false }); 
+        }
+        
+        function createEntity(x, y, type) {
+            let isOverlord = (type === 'O'), isMega = (type === 'M'), isBoss = (type === 'B' || isMega || isOverlord);
+            const div = document.createElement('div');
+            div.className = `entity enemy walking facing-left ${isBoss ? 'boss' : ''} ${isMega ? 'boss-mega' : ''} ${isOverlord ? 'boss-overlord' : ''}`;
+            div.innerHTML = `<div class="player-body"><div class="player-eye"><div class="player-iris"></div></div></div><div class="leg left"></div><div class="leg right"></div>`;
+            entitiesEl.appendChild(div);
+            
+            let baseHp = isOverlord ? 15 : (isMega ? 10 : (isBoss ? 6 : 1)); 
+            let baseVx = isMega ? -5 : (isBoss ? -4 : -2);
+            enemies.push({ x: isBoss ? x - 16 : x + 8, y: isBoss ? y - 56 : y + 4, width: isBoss ? 96 : 48, height: isBoss ? 120 : 60, vx: baseVx, vy: 0, grounded: false, hp: baseHp, isBoss: isBoss, isMega: isMega, isOverlord: isOverlord, isInvulnerable: false, jumpTimer: isBoss ? 60 : 0, spawnTimer: 0, el: div });
+        }
+
+        function spawnParticles(x, y, color, amount=8, scale=1) {
+            for(let i=0; i<amount; i++) { 
+                const p = document.createElement('div'); 
+                p.className = 'particle'; 
+                p.style.backgroundColor = color; 
+                p.style.left = x + 'px'; 
+                p.style.top = y + 'px'; 
+                entitiesEl.appendChild(p); 
+                const angle = Math.random() * Math.PI * 2, distance = (Math.random() * 60 + 20) * scale; 
+                p.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: `translate(${Math.cos(angle)*distance}px, ${Math.sin(angle)*distance}px) scale(0)`, opacity: 0 }], { duration: 500 + Math.random()*300, easing: 'ease-out' }).onfinish = () => p.remove(); 
+            }
+        }
+
+        function spawnFloatingText(x, y, text, color) { 
+            const el = document.createElement('div'); 
+            el.className = 'floating-text'; 
+            el.innerText = text; 
+            el.style.left = x + 'px'; 
+            el.style.top = y + 'px'; 
+            el.style.color = color; 
+            entitiesEl.appendChild(el); 
+            el.animate([{ transform: 'translateY(0) scale(1)', opacity: 1 }, { transform: 'translateY(-50px) scale(1.5)', opacity: 0 }], { duration: 1000, easing: 'ease-out' }).onfinish = () => el.remove(); 
+        }
+
+        function checkCollision(rect1, rect2) { 
+            return (rect1.x < rect2.x + rect2.width && rect1.x + rect1.width > rect2.x && rect1.y < rect2.y + rect2.height && rect1.y + rect1.height > rect2.y); 
+        }
+
+        function updateKeyUI() { 
+            const keyEl = document.getElementById('key-display'); 
+            keyEl.innerText = hasKey ? "SÍ" : "NO"; 
+            keyEl.style.color = hasKey ? "#f1c40f" : "#aaa"; 
+        }
+
+        function triggerShake(intensity) { 
+            document.body.style.transition = 'none'; 
+            document.body.style.transform = `translate(0px, ${intensity}px)`; 
+            setTimeout(() => document.body.style.transform = `translate(0px, -${intensity/2}px)`, 50); 
+            setTimeout(() => document.body.style.transform = "translate(0, 0)", 100); 
+        }
+
+        function update() {
+            if(!isPlaying || player.dead) return;
+
+            if(isPaused || isShopOpen || isCinematic || inventoryMenu.style.display === 'flex') {
+                gameLoopId = requestAnimationFrame(update);
+                return;
+            }
+
+            gameTime += 0.016; 
+
+            if (player.dashCooldown > 0) player.dashCooldown--;
+
+            if (player.wallJumpDelay > 0) {
+                player.wallJumpDelay--; 
+            } else if (!player.isInvulnerable || player.grounded) {
+                if (!player.isDashing) {
+                    if (keys.left) {
+                        player.vx = -player.speed;
+                        player.facingDir = -1;
+                        playerEl.classList.add('walking', 'facing-left');
+                        playerEl.classList.remove('facing-right');
+                    } else if (keys.right) {
+                        player.vx = player.speed;
+                        player.facingDir = 1;
+                        playerEl.classList.add('walking', 'facing-right');
+                        playerEl.classList.remove('facing-left');
+                    } else {
+                        player.vx *= 0.8; 
+                        playerEl.classList.remove('walking');
+                    }
+                }
+            } else {
+                 player.vx *= 0.95; 
+            }
+
+            if (keys.dash && !player.isDashing && player.dashCooldown === 0 && !player.onWall) {
+                player.isDashing = true;
+                player.dashTimer = 10; 
+                player.dashCooldown = 40; 
+                playSound('snap');
+                triggerShake(4);
+            }
+
+            if (player.isDashing) {
+                player.vy = 0; 
+                player.vx = player.facingDir * player.dashSpeed;
+                player.dashTimer--;
+                
+                if (player.dashTimer % 2 === 0) {
+                    spawnParticles(player.x + 24, player.y + 30, 'rgba(0, 255, 255, 0.8)', 2);
+                }
+                if (player.dashTimer <= 0) player.isDashing = false;
+            }
+
+            player.x += player.vx;
+            player.onWall = false; 
+
+            for(let tile of solidTiles) {
+                if(checkCollision(player, tile)) {
+                    if(player.vx > 0) { 
+                        player.x = tile.x - player.width; 
+                        player.vx = 0;
+                        if (!player.grounded && upgrades.wallJump && !player.isDashing) { player.onWall = true; player.wallDir = 1; }
+                    } 
+                    else if(player.vx < 0) { 
+                        player.x = tile.x + tile.width; 
+                        player.vx = 0;
+                        if (!player.grounded && upgrades.wallJump && !player.isDashing) { player.onWall = true; player.wallDir = -1; }
+                    }
+                }
+            }
+
+            if (player.onWall && player.vy > 0) {
+                player.vy += player.gravity * 0.2; 
+                if (player.vy > 4) player.vy = 4; 
+                if (Math.random() < 0.3) spawnParticles(player.wallDir === 1 ? player.x + player.width : player.x, player.y + player.height/2, '#ccc', 1);
+                player.canDoubleJump = true; 
+            } else if (!player.isDashing) {
+                player.vy += player.gravity;
+                if(player.vy > 18) player.vy = 18;
+            }
+            
+            if (justPressedJump && !player.isDashing) {
+                if (player.grounded) {
+                    player.vy = player.jumpPower;
+                    player.grounded = false;
+                    spawnParticles(player.x + 20, player.y + 60, '#fff', 4); 
+                    playSound('jump');
+                    triggerShake(3);
+                } else if (player.onWall) {
+                    player.vy = player.jumpPower * 0.9;
+                    player.vx = player.wallDir * -12; 
+                    player.wallJumpDelay = 12; 
+                    player.onWall = false;
+                    spawnParticles(player.wallDir === 1 ? player.x + player.width : player.x, player.y + player.height, '#fff', 4); 
+                    playSound('jump');
+                    triggerShake(4);
+                } else if (player.canDoubleJump && upgrades.doubleJump) { 
+                    player.vy = player.jumpPower * 0.8;
+                    player.canDoubleJump = false; 
+                    spawnParticles(player.x + 20, player.y + 60, '#0ff', 4); 
+                    playSound('jump');
+                    triggerShake(3);
+                }
+                justPressedJump = false; 
+            }
+
+            let previousVy = player.vy; 
+            player.y += player.vy;
+            player.grounded = false;
+
+            for(let bounce of bounceTiles) {
+                let padHitbox = {x: bounce.x, y: bounce.y, width: TILE_SIZE, height: 20};
+                if(player.vy > 0 && checkCollision(player, padHitbox)) {
+                    player.vy = -26; 
+                    player.y = bounce.y - player.height; 
+                    player.grounded = false;
+                    player.canDoubleJump = true; 
+                    playSound('bounce');
+                    spawnParticles(player.x + 24, player.y + 60, '#e67e22', 6);
+                }
+            }
+
+            for(let tile of solidTiles) {
+                if(checkCollision(player, tile)) {
+                    if(player.vy > 0) { 
+                        player.y = tile.y - player.height;
+                        player.grounded = true;
+                        player.canDoubleJump = true; 
+                        
+                        if (previousVy > 14) {
+                            triggerShake(6);
+                            spawnParticles(player.x + 24, player.y + 60, '#ccc', 4);
+                        }
+                    } else if(player.vy < 0) { 
+                        player.y = tile.y + tile.height;
+                    }
+                    player.vy = 0;
+                }
+            }
+
+            for(let i = fragileTiles.length - 1; i >= 0; i--) {
+                let fTile = fragileTiles[i];
+                if(fTile.broken) continue;
+
+                let footHitbox = {x: player.x + 10, y: player.y + player.height - 1, width: player.width - 20, height: 2};
+                if(checkCollision(footHitbox, fTile) && player.grounded) {
+                    fTile.isSteppedOn = true;
+                    fTile.el.classList.add('shaking');
+                }
+
+                if(fTile.isSteppedOn) {
+                    fTile.timer--;
+                    if(fTile.timer <= 0) {
+                        fTile.broken = true;
+                        if(fTile.el) fTile.el.style.display = 'none';
+                        solidTiles = solidTiles.filter(t => t.x !== fTile.x || t.y !== fTile.y);
+                        spawnParticles(fTile.x + 32, fTile.y + 32, '#8b4513');
+                        playSound('hurt'); 
+                    }
+                }
+            }
+
+            for(let key of keyItems) {
+                if(!key.collected && checkCollision(player, key)) {
+                    key.collected = true;
+                    hasKey = true;
+                    if(key.el) key.el.style.display = 'none';
+                    playSound('coin');
+                    spawnFloatingText(key.x, key.y, "LLAVE OBTENIDA", "#f1c40f");
+                    updateKeyUI();
+                }
+            }
+
+            for(let i = doors.length - 1; i >= 0; i--) {
+                let door = doors[i];
+                let touchHitbox = {x: player.x - 5, y: player.y - 5, width: player.width + 10, height: player.height + 10};
+                if(hasKey && checkCollision(touchHitbox, door)) {
+                    if(door.el) door.el.style.display = 'none';
+                    solidTiles = solidTiles.filter(t => t.x !== door.x || t.y !== door.y); 
+                    doors.splice(i, 1);
+                    hasKey = false; 
+                    updateKeyUI();
+                    playSound('jump');
+                    triggerShake(5);
+                    spawnParticles(door.x + 32, door.y + 32, '#555');
+                    spawnFloatingText(door.x, door.y - 20, "ABIERTO", "#fff");
+                }
+            }
+
+            if(player.y > 2000) die();
+
+            for(let i = enemies.length - 1; i >= 0; i--) {
+                let enemy = enemies[i];
+
+                if (enemy.isPrisma) {
+                    enemy.timer += 0.016;
+                    
+                    enemy.scaleX += (1 - enemy.scaleX) * 0.15;
+                    enemy.scaleY += (1 - enemy.scaleY) * 0.15;
+                    
+                    if (enemy.state === "IDLE") {
+                        enemy.targetX = player.x + Math.sin(gameTime * 2) * 200;
+                        enemy.targetY = player.y - 150 + Math.cos(gameTime * 1.5) * 50;
+                        enemy.x += (enemy.targetX - enemy.x) * 0.05;
+                        enemy.y += (enemy.targetY - enemy.y) * 0.05;
+                        enemy.rotation += 2;
+                        
+                        if (enemy.timer > 2.5) {
+                            let r = Math.random();
+                            if(r < 0.35) { enemy.state = "SLAM"; enemy.timer = 0; }
+                            else if(r < 0.7) { enemy.state = "BULLET_HELL"; enemy.timer = 0; }
+                            else { enemy.state = "LASER_SPIN"; enemy.timer = 0; }
+                        }
+                    }
+                    else if (enemy.state === "SLAM") {
+                        if (enemy.timer < 0.3) {
+                            enemy.scaleX *= 0.8; enemy.scaleY *= 0.8;
+                        } else if (enemy.timer >= 0.3 && enemy.timer < 0.4) {
+                            enemy.x = player.x - 16; 
+                            enemy.y = player.y - 400; 
+                            enemy.scaleX = 0.5; enemy.scaleY = 2.5; 
+                            enemy.vy = 28; 
+                        } else if (enemy.timer > 0.4 && enemy.timer < 1.5) {
+                            enemy.y += enemy.vy;
+                            let hitFloor = false;
+                            for (let tile of solidTiles) {
+                                if (checkCollision({x: enemy.x, y: enemy.y, width: 80, height: 80}, tile)) {
+                                    hitFloor = true;
+                                    enemy.y = tile.y - 80; 
+                                    break;
+                                }
+                            }
+                            if (hitFloor && enemy.vy > 0) {
+                                enemy.vy = 0;
+                                enemy.scaleX = 2.5; enemy.scaleY = 0.3; 
+                                triggerShake(25);
+                                playSound('explosion');
+                                spawnParticles(enemy.x+40, enemy.y+80, "#fff", 20, 2);
+                                
+                                createPrismaProjectile("SHOCKWAVE", enemy.x, enemy.y + 80, -12);
+                                createPrismaProjectile("SHOCKWAVE", enemy.x + 80, enemy.y + 80, 12);
+                                enemy.timer = 1.5;
+                            }
+                        } else if (enemy.timer >= 1.5 && enemy.timer < 2.5) {
+                            enemy.y += (player.y - 150 - enemy.y) * 0.05;
+                        } else if (enemy.timer >= 2.5) {
+                            enemy.state = "IDLE"; enemy.timer = 0;
+                        }
+                    }
+                    else if (enemy.state === "BULLET_HELL") {
+                        if (enemy.timer < 0.5) {
+                            enemy.x += (player.x - enemy.x) * 0.1;
+                            enemy.y += (player.y - 200 - enemy.y) * 0.1;
+                            enemy.rotation += 10;
+                        } else if (enemy.timer >= 0.5 && enemy.timer < 2.5) {
+                            enemy.rotation += 15;
+                            if (Math.floor(enemy.timer * 60) % 15 === 0) {
+                                enemy.scaleX = 1.5; enemy.scaleY = 1.5;
+                                for(let j=0; j<3; j++) {
+                                    let a = Math.random() * Math.PI + Math.PI; 
+                                    let s = Math.random() * 8 + 5;
+                                    createPrismaProjectile("ORB", enemy.x+40, enemy.y+40, Math.cos(a)*s, Math.sin(a)*s);
+                                }
+                                triggerShake(2);
+                                playSound('enemy');
+                            }
+                        } else if (enemy.timer > 3) {
+                            enemy.state = "IDLE"; enemy.timer = 0;
+                        }
+                    }
+                    else if (enemy.state === "LASER_SPIN") {
+                        if (enemy.timer < 1) {
+                            enemy.x += ((exitTile ? exitTile.x - 300 : player.x) - enemy.x) * 0.1;
+                            enemy.y += (player.y - 150 - enemy.y) * 0.1;
+                        } else if (enemy.timer >= 1 && enemy.timer < 1.05) {
+                            if (!enemy.lasersActive) {
+                                enemy.lasersActive = true;
+                                createPrismaProjectile("LASER", enemy.x+40, enemy.y+40, 0, 0, enemy, 0);
+                                createPrismaProjectile("LASER", enemy.x+40, enemy.y+40, 0, 0, enemy, Math.PI);
+                                triggerShake(15);
+                                playSound('rage');
+                                enemy.scaleX = 2; enemy.scaleY = 0.5;
+                            }
+                        } else if (enemy.timer > 1 && enemy.timer < 4) {
+                            enemy.rotation += 2; 
+                        } else if (enemy.timer > 4.5) {
+                            enemy.lasersActive = false;
+                            for(let j = prismaProjectiles.length - 1; j >= 0; j--) {
+                                if(prismaProjectiles[j].type === "LASER") {
+                                    prismaProjectiles[j].el.remove();
+                                    prismaProjectiles.splice(j, 1);
+                                }
+                            }
+                            enemy.state = "IDLE"; enemy.timer = 0;
+                        }
+                    }
+
+                    enemy.el.style.left = `${enemy.x}px`;
+                    enemy.el.style.top = `${enemy.y}px`;
+                    enemy.el.style.transform = `scale(${enemy.scaleX}, ${enemy.scaleY}) rotate(${enemy.rotation}deg)`;
+
+                    let hitArea = 80;
+                    if(checkCollision(player, {x: enemy.x, y: enemy.y, width: hitArea, height: hitArea})) {
+                        if(player.vy > 0 && player.y + player.height < enemy.y + hitArea*0.5 && !enemy.isInvulnerable && !player.isDashing) {
+                            player.vy = -18;
+                            enemy.hp--;
+                            playSound('enemy');
+                            
+                            if (enemy.hp <= 0) {
+                                enemy.el.style.display = 'none';
+                                score += 50000;
+                                clearPrismaProjectiles();
+                                spawnParticles(enemy.x + 40, enemy.y + 40, "#00ffff", 50, 3);
+                                spawnFloatingText(enemy.x, enemy.y, "¡DIOS DIGITAL ERRADICADO!", "#00ffff");
+                                
+                                exitTile = { x: enemy.x + 8, y: enemy.y + 80, width: TILE_SIZE, height: TILE_SIZE };
+                                createTile(exitTile.x, exitTile.y, 'tile-exit');
+                                enemies.splice(i, 1);
+                            } else {
+                                enemy.isInvulnerable = true;
+                                enemy.el.style.borderColor = "#ff0000";
+                                enemy.el.style.boxShadow = "0 0 50px #ff0000";
+                                playSound('rage');
+                                spawnFloatingText(enemy.x, enemy.y - 20, "¡GLITCH!", "#ff0000");
+                                setTimeout(() => {
+                                    if(enemy.el) {
+                                        enemy.isInvulnerable = false;
+                                        enemy.el.style.borderColor = "#fff";
+                                        enemy.el.style.boxShadow = "0 0 50px #0ff, inset 0 0 20px #0ff";
+                                    }
+                                }, 1000);
+                            }
+                        } else if (!player.isInvulnerable && !player.isDashing) {
+                            takeDamage();
+                        }
+                    }
+
+                    continue; 
+                }
+
+                // ENEMIGOS NORMALES
+                enemy.vy += player.gravity;
+                if(enemy.vy > 18) enemy.vy = 18;
+                enemy.y += enemy.vy;
+                enemy.grounded = false;
+
+                for(let tile of solidTiles) {
+                    if(checkCollision(enemy, tile)) {
+                        if(enemy.vy > 0) { 
+                            enemy.y = tile.y - enemy.height;
+                            enemy.vy = 0;
+                            enemy.grounded = true;
+                        } else if(enemy.vy < 0) { 
+                            enemy.y = tile.y + tile.height;
+                            enemy.vy = 0;
+                        }
+                    }
+                }
+
+                if (enemy.isBoss && enemy.grounded) {
+                    enemy.jumpTimer--;
+                    let shouldJump = false;
+                    
+                    if (player.y < enemy.y - 40 && Math.abs(player.x - enemy.x) < 300 && Math.random() < 0.05) {
+                        shouldJump = true;
+                    }
+                    else if (enemy.jumpTimer <= 0) {
+                        shouldJump = true;
+                    }
+
+                    if (shouldJump) {
+                        enemy.vy = -17; 
+                        enemy.grounded = false;
+                        enemy.jumpTimer = enemy.isInvulnerable ? 20 : (40 + Math.random() * 50); 
+                        spawnParticles(enemy.x + enemy.width/2, enemy.y + enemy.height, enemy.isOverlord ? '#00ff00' : (enemy.isMega ? '#00ffff' : varBossColor()));
+                        playSound('jump');
+                    }
+                }
+                
+                if (enemy.isOverlord && !enemy.isInvulnerable) {
+                    enemy.spawnTimer++;
+                    if (enemy.spawnTimer >= 300) { 
+                        enemy.spawnTimer = 0;
+                        createEntity(enemy.x + enemy.width/2, enemy.y - 20, 'E');
+                        spawnParticles(enemy.x + enemy.width/2, enemy.y, '#00ff00');
+                        spawnFloatingText(enemy.x, enemy.y - 40, "¡ENJAMBRE!", "#00ff00");
+                        playSound('jump');
+                    }
+                }
+
+                enemy.x += enemy.vx;
+                
+                let enemyHitWall = false;
+                for(let tile of solidTiles) {
+                    if(checkCollision(enemy, tile)) {
+                        if (enemy.vx > 0) enemy.x = tile.x - enemy.width;
+                        else if (enemy.vx < 0) enemy.x = tile.x + tile.width;
+                        
+                        enemyHitWall = true; break;
+                    }
+                }
+                
+                let hasFloorAhead = false;
+                if (!enemy.grounded) {
+                    hasFloorAhead = true; 
+                } else {
+                    let lookAheadX = enemy.vx > 0 ? enemy.x + enemy.width + 5 : enemy.x - 5;
+                    let lookAheadRect = {x: lookAheadX, y: enemy.y + enemy.height + 5, width: 10, height: 10};
+                    for(let tile of solidTiles) {
+                        if(checkCollision(lookAheadRect, tile)) {
+                            hasFloorAhead = true; break;
+                        }
+                    }
+                }
+
+                if(enemyHitWall || !hasFloorAhead) {
+                    enemy.vx *= -1; 
+                    if(enemy.vx > 0) {
+                        enemy.el.classList.add('facing-right');
+                        enemy.el.classList.remove('facing-left');
+                    } else {
+                        enemy.el.classList.add('facing-left');
+                        enemy.el.classList.remove('facing-right');
+                    }
+                }
+
+                enemy.el.style.left = `${enemy.x}px`;
+                enemy.el.style.top = `${enemy.y}px`;
+
+                if(checkCollision(player, enemy)) {
+                    let hitArea = enemy.isBoss ? 60 : 30; 
+                    
+                    if(player.vy > 0 && player.y + player.height < enemy.y + hitArea && !enemy.isInvulnerable && !player.isDashing) {
+                        player.vy = -18; 
+                        player.y = enemy.y - player.height; 
+                        
+                        enemy.hp--;
+                        playSound('enemy');
+                        
+                        if (enemy.hp <= 0) {
+                            if(enemy.el) enemy.el.style.display = 'none';
+                            
+                            score += enemy.isOverlord ? 10000 : (enemy.isMega ? 5000 : (enemy.isBoss ? 2000 : 50));
+                            let msg = enemy.isOverlord ? "¡OVERLORD BORRADO!" : (enemy.isMega ? "¡MEGA NÚCLEO BORRADO!" : (enemy.isBoss ? "¡NÚCLEO BORRADO!" : "BORRADO"));
+                            let color = enemy.isOverlord ? "#00ff00" : (enemy.isMega ? "#ff0055" : (enemy.isBoss ? varBossColor() : varEnemyColor()));
+                            
+                            spawnParticles(enemy.x + enemy.width/2, enemy.y + enemy.height/2, color);
+                            spawnFloatingText(enemy.x, enemy.y, msg, color);
+                            
+                            if (enemy.isBoss) {
+                                exitTile = { x: enemy.x + 16, y: enemy.y + 56, width: TILE_SIZE, height: TILE_SIZE };
+                                createTile(exitTile.x, exitTile.y, 'tile-exit');
+                            }
+                            enemies.splice(i, 1); 
+                        } else {
+                            enemy.isInvulnerable = true;
+                            enemy.el.classList.add('boss-enraged');
+                            spawnParticles(enemy.x + enemy.width/2, enemy.y, '#ff0000');
+                            playSound('rage');
+                            spawnFloatingText(enemy.x, enemy.y - 20, "¡FURIA!", "#ff0000");
+                            
+                            let baseSpeed = enemy.isOverlord ? 4 : (enemy.isMega ? 5 : 4);
+                            let maxHp = enemy.isOverlord ? 15 : (enemy.isMega ? 10 : 6);
+                            let newSpeed = baseSpeed + ((maxHp - enemy.hp) * 1.2);
+                            enemy.vx = (enemy.vx > 0) ? newSpeed : -newSpeed;
+                            
+                            setTimeout(() => {
+                                if(enemy.el) {
+                                    enemy.isInvulnerable = false;
+                                    enemy.el.classList.remove('boss-enraged');
+                                }
+                            }, 2500); 
+                        }
+                    } else if (!player.isInvulnerable && !player.isDashing) {
+                        takeDamage();
+                    }
+                }
+            } // END ENEMIES LOOP
+
+            // ACTUALIZACIÓN DE PROYECTILES DEL JEFE PRISMA
+            for(let j = prismaProjectiles.length - 1; j >= 0; j--) {
+                let p = prismaProjectiles[j];
+                
+                if (p.type === "ORB") {
+                    p.vy += player.gravity * 0.5;
+                    p.x += p.vx; p.y += p.vy;
+                    
+                    let hitRect = {x: p.x, y: p.y, width: 24, height: 24};
+                    for(let tile of solidTiles) {
+                        if(checkCollision(hitRect, tile)) {
+                            if (p.vy > 0 && p.y < tile.y) { p.vy *= -0.9; p.y = tile.y - 24; p.bounces--; triggerShake(1); }
+                            else if (p.vx > 0) { p.vx *= -1; p.x = tile.x - 24; p.bounces--; }
+                            else if (p.vx < 0) { p.vx *= -1; p.x = tile.x + tile.width; p.bounces--; }
+                        }
+                    }
+                    
+                    if (p.bounces <= 0 || p.y > 2500) { p.el.remove(); prismaProjectiles.splice(j, 1); continue; }
+                    
+                    p.el.style.left = `${p.x}px`; p.el.style.top = `${p.y}px`;
+                    if(checkCollision(player, hitRect) && !player.isInvulnerable && !player.isDashing) takeDamage();
+                }
+                else if (p.type === "SHOCKWAVE") {
+                    p.x += p.vx; p.life -= 0.015;
+                    if(p.life <= 0) { p.el.remove(); prismaProjectiles.splice(j, 1); continue; }
+                    
+                    p.el.style.left = `${p.x}px`; 
+                    p.el.style.top = `${p.y - 80}px`; 
+                    p.el.style.opacity = p.life;
+                    p.el.style.transform = p.vx < 0 ? "scaleX(-1)" : "scaleX(1)";
+                    
+                    let hitRect = {x: p.x, y: p.y - 80, width: 40, height: 80};
+                    if(checkCollision(player, hitRect) && !player.isInvulnerable && !player.isDashing) takeDamage();
+                }
+                else if (p.type === "LASER") {
+                    let angle = (p.owner.rotation * Math.PI / 180) + p.offsetAngle;
+                    p.el.style.left = `${p.owner.x + 40}px`; 
+                    p.el.style.top = `${p.owner.y + 40}px`;
+                    p.el.style.transform = `rotate(${angle}rad)`;
+                    
+                    let dx = (player.x + player.width/2) - (p.owner.x + 40);
+                    let dy = (player.y + player.height/2) - (p.owner.y + 40);
+                    let distToLine = Math.abs(Math.cos(angle)*dy - Math.sin(angle)*dx);
+                    let dotProduct = dx * Math.cos(angle) + dy * Math.sin(angle);
+
+                    if (distToLine < 30 && dotProduct > 0 && !player.isInvulnerable && !player.isDashing) {
+                        takeDamage();
+                    }
+                }
+            } // END PRISMA PROJECTILES LOOP
+
+            for(let spike of dangerTiles) {
+                let safeSpike = {x: spike.x + 10, y: spike.y + 20, width: spike.width - 20, height: spike.height - 20};
+                if(checkCollision(player, safeSpike) && !player.isInvulnerable) {
+                     takeDamage();
+                }
+            }
+
+            for(let item of collectibles) {
+                if(!item.collected && checkCollision(player, item)) {
+                    item.collected = true;
+                    if(item.el) {
+                        item.el.style.transition = "all 0.3s ease-out";
+                        item.el.style.transform = "translateY(-30px) scale(0.5)";
+                        item.el.style.opacity = "0";
+                        setTimeout(() => { if(item.el) item.el.style.display = 'none'; }, 300);
+                    }
+
+                    score += 10; updateScore();
+                    spawnParticles(item.x + 15, item.y + 15, 'gold');
+                    spawnFloatingText(item.x, item.y, "+10", 'gold');
+                    playSound('coin');
+                }
+            }
+
+            if(exitTile && checkCollision(player, exitTile)) {
+                completeLevel(); 
+            }
+
+            playerEl.style.left = `${player.x}px`;
+            playerEl.style.top = `${player.y}px`;
+
+            const camX = -player.x + (window.innerWidth / 2) - (player.width / 2);
+            const camY = -player.y + (window.innerHeight / 2) - (player.height / 2);
+            const clampedCamY = Math.min(0, camY);
+            cameraEl.style.transform = `translate3d(${camX}px, ${clampedCamY}px, 0)`;
+
+            const bgParallax = document.getElementById('bg-parallax');
+            if (bgParallax) bgParallax.style.transform = `translate3d(${camX * 0.2}px, ${clampedCamY * 0.2}px, 0)`;
+
+            gameLoopId = requestAnimationFrame(update);
+        }
+
+        /* ==========================================================================
+           SISTEMA DE DAÑO Y ESTADO
+           ========================================================================== */
+        function varEnemyColor() { return getComputedStyle(document.documentElement).getPropertyValue('--enemy-color'); }
+        function varBossColor() { return getComputedStyle(document.documentElement).getPropertyValue('--boss-color'); }
+
+        function updateScore() {
+            scoreDisplay.innerText = score;
+            scoreDisplay.style.transform = 'scale(1.5)';
+            setTimeout(() => scoreDisplay.style.transform = 'scale(1)', 200);
+
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('nexus_highscore', highScore);
+                document.getElementById('highscore-display').innerText = highScore;
+                document.getElementById('highscore-display').style.color = "gold"; 
+            }
+        }
+
+        function updateLives() {
+            livesDisplay.innerText = lives;
+            livesDisplay.style.transform = 'scale(1.5)';
+            setTimeout(() => livesDisplay.style.transform = 'scale(1)', 200);
+        }
+
+        function takeDamage() {
+            if(player.dead || player.isInvulnerable) return;
+            lives--; updateLives(); playSound('hurt'); 
+            
+            player.vy = -10;
+            player.vx = player.vx > 0 ? -12 : 12; 
+            
+            triggerShake(12); 
+
+            if (lives <= 0) die(); 
+            else {
+                player.isInvulnerable = true;
+                playerEl.classList.add('invulnerable');
+                setTimeout(() => {
+                    player.isInvulnerable = false;
+                    playerEl.classList.remove('invulnerable');
+                }, 1000); 
+            }
+        }
+
+        function die() {
+            if(player.dead) return;
+            player.dead = true;
+            playSound('die');
+            spawnParticles(player.x, player.y, getComputedStyle(document.documentElement).getPropertyValue('--player-color'));
+            playerEl.style.display = 'none';
+            
+            triggerShake(15); 
+
+            setTimeout(() => {
+                if (lives > 0) {
+                    isGameOver = false;
+                    showMenu("MUERTE", `CONEXIÓN INTERRUMPIDA. ${lives} INTENTOS RESTANTES.`);
+                } else {
+                    isGameOver = true;
+                    showMenu("GAMEOVER", "SISTEMA CRÍTICO. PROTOCOLO DESTRUIDO.");
+                }
+            }, 1000);
+        }
+
+        function completeLevel(forceLevelIndex = null) {
+            isPlaying = false; cancelAnimationFrame(gameLoopId);
+
+            if (forceLevelIndex !== null) { currentLevelIndex = forceLevelIndex; showMenu("NORMAL", "SECTOR ASEGURADO. Avanzando..."); } 
+            else {
+                currentLevelIndex++; 
+                let msgType = "NORMAL"; let msg = "SECTOR ASEGURADO. Avanzando al siguiente nodo...";
+                if (currentLevelIndex >= levels.length) { msgType = "VICTORY"; msg = "¡NEXUS HA SIDO PURGADO!"; } 
+                else if (atomicLevelsRemaining > 0) {
+                    atomicLevelsRemaining--;
+                    if (atomicLevelsRemaining === 0) { isRadioactiveMode = false; radioactiveOverlay.style.display = 'none'; msgType = "RESTORE"; msg = "ESTRUCTURA RECUPERADA. ENEMIGOS EN LÍNEA."; if (currentLevelIndex % 5 === 0) checkpointIndex = currentLevelIndex; } 
+                    else { msgType = "RADIOACTIVE"; msg = "ZONA RADIACTIVA. AVANZANDO..."; }
+                } 
+                else {
+                    if (currentLevelIndex === 6 || currentLevelIndex === 13 || currentLevelIndex === 18 || currentLevelIndex === 23) { 
+                        checkpointIndex = currentLevelIndex; 
+                        msgType = "MERCHANT"; 
+                        msg = "REFUGIO ENCONTRADO. Aprovecha para equiparte."; 
+                    }
+                    else if (currentLevelIndex === 7) { msgType = "BOSS_WARNING"; msg = "ADVERTENCIA: ANOMALÍA MASIVA DETECTADA."; }
+                    else if (currentLevelIndex === 8) { checkpointIndex = currentLevelIndex; msgType = "BOSS_DEFEATED"; msg = "NÚCLEO PERIFÉRICO PURGADO."; }
+                    else if (currentLevelIndex === 14) { msgType = "BOSS_WARNING"; msg = "ADVERTENCIA: PROTOCOLO DE SEGURIDAD CORRUPTO."; }
+                    else if (currentLevelIndex === 15) { checkpointIndex = currentLevelIndex; msgType = "BOSS_DEFEATED"; msg = "NÚCLEO DE SEGURIDAD VULNERADO."; }
+                    else if (currentLevelIndex === 19) { msgType = "FINAL_BOSS"; msg = "ADVERTENCIA: ENJAMBRE MADRE LOCALIZADO."; }
+                    else if (currentLevelIndex === 20) { checkpointIndex = currentLevelIndex; msgType = "BOSS_DEFEATED"; msg = "EL ORIGEN DEL ENJAMBRE HA SIDO NEUTRALIZADO."; }
+                    else if (currentLevelIndex === 24) { msgType = "BOSS_WARNING"; msg = "ADVERTENCIA: ENTIDAD GOD-TIER DETECTADA. PRISMA.EXE."; }
+                    else if (currentLevelIndex === 25) { checkpointIndex = currentLevelIndex; msgType = "ESCAPE"; msg = "¡EL DIOS DIGITAL HA CAÍDO! EL COLAPSO HA COMENZADO. ¡ESCAPA!"; }
+                    else if (currentLevelIndex > 0 && currentLevelIndex % 5 === 0) { checkpointIndex = currentLevelIndex; msgType = "CHECKPOINT"; msg = "PUNTO DE CONTROL ESTABLECIDO."; } 
+                }
+                showMenu(msgType, msg);
+            }
+        }
+
+        function showMenu(type, shortMsg = "") {
+            isPlaying = false;
+            overlay.style.display = 'flex';
+            
+            const titleEl = document.getElementById('menu-title');
+            const subTitleEl = document.getElementById('menu-subtitle');
+            const storyEl = document.getElementById('menu-story');
+            const msgEl = document.getElementById('overlay-msg');
+            const startBtnUI = document.getElementById('start-btn');
+            
+            msgEl.innerText = shortMsg || "Presiona ESPACIO o haz clic.";
+            startBtnUI.innerText = currentLevelIndex >= levels.length ? "REINICIAR SISTEMA" : "CONTINUAR";
+
+            if (type === "GAMEOVER") {
+                titleEl.innerText = "SISTEMA CAÍDO";
+                subTitleEl.innerText = "FALLO CATASTRÓFICO";
+                subTitleEl.style.color = "#ff0000";
+                storyEl.innerHTML = "El código del Protocolo de Purga ha sido corrompido de forma irreversible. El Enjambre ha asimilado tus datos.<br><br>Restaurando copia de seguridad desde el último Punto de Control estable...";
+            }
+            else if (type === "MERCHANT") {
+                titleEl.innerText = "ZONA SEGURA";
+                subTitleEl.innerText = "CONTRABANDISTA DE DATOS";
+                subTitleEl.style.color = "#00ffff";
+                storyEl.innerHTML = "Has encontrado un refugio temporal en la red de color cian. <br><br>Acércate al Mercader y presiona [E] para adquirir Módulos de Combate antes de enfrentarte a los Guardianes del Servidor. Tus avances han sido guardados.";
+            }
+            else if (type === "CHECKPOINT") {
+                titleEl.innerText = "NODO ASEGURADO";
+                subTitleEl.innerText = "GUARDANDO PROGRESO...";
+                subTitleEl.style.color = "var(--coin-color)";
+                storyEl.innerHTML = "Has logrado despejar la infestación en esta área. El código del servidor base ha sido estabilizado temporalmente.<br><br>Tus modificaciones y recolección de Datos han sido guardados en la red.";
+            }
+            else if (type === "BOSS_WARNING") {
+                titleEl.innerText = "ALERTA ROJA";
+                subTitleEl.innerText = "ANOMALÍA DETECTADA";
+                subTitleEl.style.color = "#ff0055";
+                storyEl.innerHTML = "Los escáneres detectan una concentración masiva de código viral en la siguiente habitación.<br><br>Prepárate para el combate.";
+            }
+            else if (type === "BOSS_DEFEATED") {
+                titleEl.innerText = "AMENAZA NEUTRALIZADA";
+                subTitleEl.innerText = "NÚCLEO RECUPERADO";
+                subTitleEl.style.color = "#00ff00";
+                storyEl.innerHTML = "El Guardián ha sido purgado y el núcleo del servidor vuelve a funcionar. La influencia del Enjambre retrocede en este sector.<br><br>Aún quedan anomalías en las profundidades. Debes continuar.";
+            }
+            else if (type === "FINAL_BOSS") {
+                titleEl.innerText = "NÚCLEO CENTRAL";
+                subTitleEl.innerText = "EL ORIGEN DEL ENJAMBRE";
+                subTitleEl.style.color = "#8a2be2";
+                storyEl.innerHTML = "Has llegado al corazón de Nexus. Aquí reside el Overlord, la entidad parasitaria que devoró el mundo digital. Su código muta y se expande en tiempo real.<br><br>Destrúyelo y libera a las mentes atrapadas, o muere intentándolo.";
+            }
+            else if (type === "ESCAPE") { 
+                titleEl.innerText = "SISTEMA INESTABLE"; subTitleEl.innerText = "COLAPSO INMINENTE"; subTitleEl.style.color = "#ff0000"; 
+                storyEl.innerHTML = "¡Has destruido al Dios Digital, pero el Servidor Central está colapsando! La estructura se desmorona.<br><br>¡DEBES ESCAPAR HACIA LA SUPERFICIE!"; 
+            }
+            else if (type === "RADIOACTIVE") { 
+                titleEl.innerText = "ZONA YERMA"; subTitleEl.innerText = "MUNDO RADIACTIVO ACTIVO"; subTitleEl.style.color = "#00ff00"; 
+                storyEl.innerHTML = "La explosión ha purgado la vida digital. No hay enemigos."; 
+            }
+            else if (type === "RESTORE") { 
+                titleEl.innerText = "SISTEMA ESTABILIZADO"; subTitleEl.innerText = "RESTAURANDO ESTRUCTURA"; subTitleEl.style.color = "var(--coin-color)"; 
+                storyEl.innerHTML = "El Servidor Nexus se ha reparado. Los enemigos vuelven a estar en línea."; 
+            }
+            else if (type === "VICTORY") {
+                titleEl.innerText = "SISTEMA NEXUS";
+                subTitleEl.innerText = "SISTEMA RESTAURADO";
+                subTitleEl.style.color = "#00ffff";
+                storyEl.innerHTML = "El Enjambre y las Singularidades han sido reducidas a cenizas digitales. Las mentes atrapadas en la red comienzan a despertar de su pesadilla.<br><br>Tu programación ha cumplido su propósito. Eres el salvador del mundo digital.<br><b>¡GRACIAS POR JUGAR!</b>";
+                msgEl.innerText = "Presiona el botón para reiniciar tu partida.";
+            }
+            else if (type === "MUERTE") {
+                titleEl.innerText = "ERROR DE SISTEMA";
+                subTitleEl.innerText = "DAÑO CRÍTICO";
+                subTitleEl.style.color = "#ff0000";
+                storyEl.innerHTML = "El chasis de tu código fue fragmentado, pero el núcleo de tu programa resiste. Analiza el patrón de los enemigos y vuelve a intentarlo.";
+            }
+            else { 
+                titleEl.innerText = "NEXUS PURGE";
+                subTitleEl.innerText = `SECTOR ${currentLevelIndex} LIMPIO`;
+                subTitleEl.style.color = "var(--player-color)";
+                storyEl.innerHTML = "Avanzando al siguiente nodo de la red. La infestación del Enjambre aún es fuerte. Recuerda que puedes ver tus habilidades instaladas presionando [I] o [L].";
+            }
+        }
+
+        function startGame(forceRestart = false) {
+            initAudio(); 
+            if (forceRestart) isGameOver = true; 
+
+            if(isGameOver || currentLevelIndex >= levels.length) {
+                if (currentLevelIndex >= levels.length || forceRestart) { 
+                    currentLevelIndex = 0; 
+                    checkpointIndex = 0; 
+                } 
+                else {
+                    currentLevelIndex = checkpointIndex;
+                }
+
+                score = 100000; // <--- Puedes cambiar esto a 0 cuando termines de probar
+                upgrades = { doubleJump: false, wallJump: false, maxLives: 3, nuke: false, atomic: false }; 
+                hasUsedNuke = false; 
+                hasUsedAtomic = false;
+                atomicLevelsRemaining = 0; // RESET
+                isRadioactiveMode = false;
+                radioactiveOverlay.style.display = 'none';
+
+                lives = upgrades.maxLives; 
+                isGameOver = false;
+                updateScore(); updateLives(); updateNukeUI();
+            }
+            
+            overlay.style.display = 'none'; closeAllSubMenus(); pauseMenu.style.display = 'none'; isPaused = false; isCinematic = false;
+            playerEl.style.display = 'block'; playerEl.classList.remove('invulnerable'); player.isInvulnerable = false;
+            
+            loadLevel(currentLevelIndex);
+            isPlaying = true; player.dead = false;
+            cancelAnimationFrame(gameLoopId); gameLoopId = requestAnimationFrame(update);
+        }
+
+        // INICIAR MENÚ
+        console.log("NEXUS PURGE: Sistema cargado al 100%. Motor God-Tier iniciado.");
+
+    </script>
+</body>
+</html>
